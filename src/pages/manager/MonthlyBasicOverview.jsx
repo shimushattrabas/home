@@ -73,7 +73,9 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
     setNotice("");
     try {
       await apiRequest(`${apiBase}/monthly-basic-overview`, { method: "POST" });
-      setNotice("Monthly Basic Overview published successfully.");
+      setNotice(data?.published
+        ? "Published Monthly Basic Overview updated successfully."
+        : "Monthly Basic Overview published successfully.");
       await load();
     } catch (publishError) {
       setError(publishError?.data?.message || publishError.message || "Unable to publish overview.");
@@ -113,12 +115,20 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
           {data?.canPublish ? <CheckCircle2 size={22} /> : <LockKeyhole size={22} />}
         </div>
         <div>
-          <strong>{data?.canPublish ? "Ready for monthly publication" : "Publication is currently locked"}</strong>
+          <strong>
+            {data?.lockedAt
+              ? "Manager has retired — this monthly calculation is locked"
+              : data?.canPublish
+                ? "Ready for monthly publication"
+                : "Publication is currently locked"}
+          </strong>
           <p>
             Meal rate = Monthly meal expense / Total counted meals.
             {" "}Basic payment = House rent + next-month additions + minimum-meal payment + meal outstanding balance.
           </p>
-          {!data?.canPublish && (
+          {data?.lockedAt ? (
+            <small>This report was finalized on {new Date(data.lockedAt).toLocaleDateString("en-BD")}.</small>
+          ) : !data?.canPublish && (
             <small>Confirmed month-end dinner check-in is missing for: {data?.missingPublishBlocks?.join(", ") || "A and B"}.</small>
           )}
         </div>
@@ -240,12 +250,28 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
       <footer className={styles.publishBar}>
         <div>
           <ShieldAlert size={18} />
-          <span>{data?.published ? "This overview is already published." : "Publishing makes the overview visible in Information."}</span>
+          <span>{data?.lockedAt
+            ? "This monthly report is final and can no longer be changed."
+            : data?.published
+              ? "The published overview can be updated with the latest monthly calculations."
+              : "Publishing makes the overview visible in Information."}</span>
         </div>
-        <button type="button" disabled={!data?.canPublish || publishing || data?.published} onClick={publish}>
+        <motion.button
+          type="button"
+          disabled={!data?.canPublish || publishing || Boolean(data?.lockedAt)}
+          onClick={publish}
+          whileHover={reduceMotion || !data?.canPublish || publishing || data?.lockedAt ? undefined : { y: -1 }}
+          whileTap={reduceMotion || !data?.canPublish || publishing || data?.lockedAt ? undefined : { scale: 0.98 }}
+        >
           <Megaphone size={17} />
-          {publishing ? "Publishing…" : data?.published ? "Published" : "Publish Overview"}
-        </button>
+          {publishing
+            ? "Publishing…"
+            : data?.lockedAt
+              ? "Retired — Locked"
+              : data?.published
+                ? "Update Published Overview"
+                : "Publish Overview"}
+        </motion.button>
       </footer>
     </section>
   );

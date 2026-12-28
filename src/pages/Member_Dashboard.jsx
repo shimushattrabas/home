@@ -24,7 +24,6 @@ import MealHistory from "./meals/MealHistory";
 import DashboardLayout from "../components/layout/DashboardLayout";
 import RecordCards from "../components/dashboard/RecordCards";
 import ConsumptionChart from "../components/dashboard/ConsumptionChart";
-import PastMonthsButton from "../components/dashboard/PastMonthsButton";
 import UnderDevelopment from "../components/common/UnderDevelopment";
 import ManagerHome from "./manager/ManagerHome";
 import ManagerManagement from "./manager/ManagerManagement";
@@ -36,6 +35,8 @@ import ManagerCreditPayments from "./manager/ManagerCreditPayments";
 import ManagerRiceManagement from "./manager/ManagerRiceManagement";
 import NextMonthBilling from "./manager/NextMonthBilling";
 import MonthlyBasicOverview from "./manager/MonthlyBasicOverview";
+import MonthlyBasicPaymentCollection from "./manager/MonthlyBasicPaymentCollection";
+import ManagerMonthlyRoadmap from "./manager/ManagerMonthlyRoadmap";
 import AdminSection from "./admin/AdminSection";
 import AddMember from "./admin/AddMember";
 import ViewMembers from "./admin/ViewMembers";
@@ -44,6 +45,8 @@ import InformationHome from "./information/InformationHome";
 import AllMembersDirectory from "./information/AllMembersDirectory";
 import MealMarketInformation from "./information/MealMarketInformation";
 import PublishedMonthlyBasicOverview from "./information/MonthlyBasicOverview";
+import Balance from "./Balance";
+import { getDashboardNavigationDirection } from "../utils/dashboardNavigation";
 
 import "../css/Member_Dashboard.css";
 import profileImage from "../assets/profile.png";
@@ -189,17 +192,43 @@ function Dashboard({
   const suppressHomeScrollSyncRef = useRef(false);
   // Ignores repeated clicks for the same pending destination until the route commits.
   const pendingTargetRef = useRef(null);
+  const previousPathRef = useRef(location.pathname);
+  const [pageDirection, setPageDirection] = useState(1);
+
+  const getNavigationDirection = useCallback((fromPath, toPath) => (
+    getDashboardNavigationDirection({
+      fromPath,
+      toPath,
+      basePath,
+      navigation,
+    })
+  ), [basePath, navigation]);
+  const transitionDirection = previousPathRef.current === location.pathname
+    ? pageDirection
+    : getNavigationDirection(previousPathRef.current, location.pathname);
 
   useEffect(() => {
+    if (previousPathRef.current !== location.pathname) {
+      const direction = getNavigationDirection(previousPathRef.current, location.pathname);
+      setPageDirection(direction);
+      previousPathRef.current = location.pathname;
+    }
+
     // Re-enable Home scroll/profile syncing and clear the pending guard once the
     // navigation has rendered.
     suppressHomeScrollSyncRef.current = false;
     pendingTargetRef.current = null;
-  }, [location.pathname]);
+  }, [getNavigationDirection, location.pathname]);
 
   const navigateTo = useCallback((path) => {
+    setPageDirection(getNavigationDirection(location.pathname, path));
     navigate({ pathname: path, search: location.search });
-  }, [navigate, location.search]);
+  }, [getNavigationDirection, location.pathname, location.search, navigate]);
+
+  const navigateBackTo = useCallback((path) => {
+    setPageDirection(getNavigationDirection(location.pathname, path));
+    navigate({ pathname: path, search: location.search }, { replace: true });
+  }, [getNavigationDirection, location.pathname, location.search, navigate]);
 
   const getCompactThreshold = useCallback(() => (window.innerWidth <= 600 ? 190 : 300), []);
 
@@ -346,6 +375,10 @@ function Dashboard({
   // Handle navigation
   const handleNavigation = (id) => {
     const targetPath = `${basePath}/${id}`;
+    // Keep Home as the dashboard root instead of exposing older sections to Back.
+    const navigateSection = id === "home" || activeTab !== "home"
+      ? navigateBackTo
+      : navigateTo;
 
     // Ignore duplicate clicks/requests for the route we are already on or
     // a navigation that is still being committed.
@@ -368,7 +401,7 @@ function Dashboard({
         container.scrollTop = 0;
       }
 
-      navigateTo(targetPath);
+      navigateSection(targetPath);
       return;
     }
 
@@ -378,7 +411,7 @@ function Dashboard({
     } else {
       setIsScrolled(false);
     }
-    navigateTo(targetPath);
+    navigateSection(targetPath);
   };
 
   const history = (dashboard?.history || []).map((h, idx, arr) => ({
@@ -401,6 +434,8 @@ function Dashboard({
     .includes(managerAction);
   const isNextMonthBillingAction = managerAction === "next-month-billing";
   const isMonthlyBasicOverviewAction = managerAction === "monthly-basic-overview";
+  const isMonthlyBasicPaymentCollectionAction = managerAction === "monthly-basic-payments";
+  const isManagerMonthlyRoadmapAction = managerAction === "monthly-roadmap";
   const adminAction = activeTab === "admin"
     ? (requestedSection === "admin" ? (action || "menu") : "menu")
     : undefined;
@@ -440,13 +475,23 @@ function Dashboard({
       isScrolled={isScrolled}
     >
 
-      <AnimatePresence mode="wait" initial={false}>
+      <AnimatePresence mode="wait" initial={false} custom={transitionDirection}>
         <motion.div
           key={pageKey}
+          custom={transitionDirection}
+          variants={{
+            enter: (direction) => reduceMotion
+              ? { opacity: 0 }
+              : { opacity: 0, x: direction > 0 ? 20 : -20 },
+            center: { opacity: 1, x: 0 },
+            exit: (direction) => reduceMotion
+              ? { opacity: 0 }
+              : { opacity: 0, x: direction > 0 ? -20 : 20 },
+          }}
           style={{ width: "100%" }}
-          initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 20 }}
+          initial="enter"
+          animate="center"
+          exit="exit"
           transition={{ duration: reduceMotion ? 0.12 : 0.24, ease: "easeOut" }}
         >
         {loading ? (
@@ -538,12 +583,6 @@ function Dashboard({
 
             <ConsumptionChart monthlyData={history} />
 
-            <PastMonthsButton
-              onClick={() => {
-                const el = document.querySelector(`.${"dashboard-scroll"}`);
-                if (el) el.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-            />
             <p style={{ margin: "0 6% 20px", color: "var(--dash-text-muted, #7f9187)", fontSize: 12 }}>
               Showing the last 6 months. Missing records are shown as "Not recorded" (not zero).
             </p>
@@ -556,7 +595,7 @@ function Dashboard({
           mealAction ? (
             <MealActionComponent
               key={pageKey}
-              onBack={() => navigateTo(`${basePath}/meals`)}
+              onBack={() => navigateBackTo(`${basePath}/meals`)}
               isDemoPreview={isDemoPreview}
               apiBase={MealActionComponent === TodayMealInformation ? mealInfoApiBase : apiBase}
             />
@@ -567,27 +606,22 @@ function Dashboard({
             />
           )
         ) : activeTab === "balance" ? (
-          <UnderDevelopment
-            key="balance"
-            title="Balance"
-            Icon={Wallet}
-            onBack={() => handleNavigation("home")}
-          />
+          <Balance key="balance" />
         ) : activeTab === "information" ? (
           informationAction === "monthly-basic-overview" ? (
             <PublishedMonthlyBasicOverview
               key="information-monthly-basic"
-              onBack={() => navigateTo(`${basePath}/information`)}
+              onBack={() => navigateBackTo(`${basePath}/information`)}
             />
           ) : informationAction === "meal-market-information" ? (
             <MealMarketInformation
               key="information-meal-market"
-              onBack={() => navigateTo(`${basePath}/information`)}
+              onBack={() => navigateBackTo(`${basePath}/information`)}
             />
           ) : informationAction === "all-members" ? (
             <AllMembersDirectory
               key="information-all-members"
-              onBack={() => navigateTo(`${basePath}/information`)}
+              onBack={() => navigateBackTo(`${basePath}/information`)}
             />
           ) : (
             <InformationHome
@@ -602,18 +636,31 @@ function Dashboard({
             />
           )
         ) : activeTab === "manager" ? (
-          isMonthlyBasicOverviewAction ? (
+          isManagerMonthlyRoadmapAction ? (
+            <ManagerMonthlyRoadmap
+              key={pageKey}
+              apiBase={apiBase}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
+              onRetired={() => navigateTo(isAdmin ? `${basePath}/home` : "/dashboard/home")}
+            />
+          ) : isMonthlyBasicOverviewAction ? (
             <MonthlyBasicOverview
               key={pageKey}
               apiBase={apiBase}
-              onBack={() => navigateTo(`${basePath}/manager`)}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
+            />
+          ) : isMonthlyBasicPaymentCollectionAction ? (
+            <MonthlyBasicPaymentCollection
+              key={pageKey}
+              apiBase={apiBase}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isNextMonthBillingAction ? (
             <NextMonthBilling
               key={pageKey}
               apiBase={apiBase}
               preparedBy={profile?.name}
-              onBack={() => navigateTo(`${basePath}/manager`)}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isManagerRiceAction ? (
             <ManagerRiceManagement
@@ -623,25 +670,25 @@ function Dashboard({
               apiBase={apiBase}
               sectionBasePath={`${basePath}/manager`}
               onNavigate={navigateTo}
-              onBack={() => navigateTo(`${basePath}/manager`)}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isManagerCreditPaymentsAction ? (
             <ManagerCreditPayments
               key={pageKey}
               apiBase={apiBase}
-              onBack={() => navigateTo(`${basePath}/manager`)}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isManagerMealExpensesAction ? (
             <ManagerMealExpenses
               key={pageKey}
               apiBase={apiBase}
-              onBack={() => navigateTo(`${basePath}/manager`)}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isManagerMealBalanceAction ? (
             <ManagerMealBalance
               key={pageKey}
               apiBase={apiBase}
-              onBack={() => navigateTo(`${basePath}/manager`)}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isAdmin ? (
             <ManagerManagement
@@ -665,11 +712,13 @@ function Dashboard({
                 onOpenCreditPayments={() => navigateTo(`${basePath}/manager/credit-payments`)}
                 onOpenNextMonthBilling={() => navigateTo(`${basePath}/manager/next-month-billing`)}
                 onOpenMonthlyBasicOverview={() => navigateTo(`${basePath}/manager/monthly-basic-overview`)}
+                onOpenMonthlyBasicPayments={() => navigateTo(`${basePath}/manager/monthly-basic-payments`)}
+                onOpenMonthlyRoadmap={() => navigateTo(`${basePath}/manager/monthly-roadmap`)}
               />
             ) : managerAction === "check-ins" ? (
               <ManagerCheckIns
                 key={pageKey}
-                onBack={() => navigateTo(`${basePath}/manager`)}
+                onBack={() => navigateBackTo(`${basePath}/manager`)}
               />
             ) : (
               <ManagerMealManagement
@@ -680,7 +729,7 @@ function Dashboard({
                 personalApiBase={isAdmin ? "/api/admin" : "/api/member"}
                 sectionPath={`${basePath}/manager`}
                 landingPath={`${basePath}/manager/meal-management`}
-                onBack={() => navigateTo(`${basePath}/manager`)}
+                onBack={() => navigateBackTo(`${basePath}/manager`)}
                 onNavigate={navigateTo}
               />
             )
@@ -699,17 +748,17 @@ function Dashboard({
           adminAction === "add-member" ? (
             <AddMember
               key={pageKey}
-              onBack={() => navigateTo(`${basePath}/admin`)}
+              onBack={() => navigateBackTo(`${basePath}/admin`)}
             />
           ) : adminAction === "view-members" ? (
             <ViewMembers
               key={pageKey}
-              onBack={() => navigateTo(`${basePath}/admin`)}
+              onBack={() => navigateBackTo(`${basePath}/admin`)}
             />
           ) : adminAction === "manager-management" ? (
             <AdminManagerManagement
               key={pageKey}
-              onBack={() => navigateTo(`${basePath}/admin`)}
+              onBack={() => navigateBackTo(`${basePath}/admin`)}
             />
           ) : adminAction === "settings" ? (
             <motion.div
@@ -720,7 +769,7 @@ function Dashboard({
               transition={{ duration: 0.35, ease: "easeOut" }}
             >
               <SettingsPage
-                onBack={() => navigateTo(`${basePath}/admin`)}
+                onBack={() => navigateBackTo(`${basePath}/admin`)}
                 profile={profile}
                 isDemoPreview={isDemoPreview}
                 onProfileUpdated={handleProfileUpdated}
@@ -729,7 +778,7 @@ function Dashboard({
           ) : adminAction === "check-ins" ? (
             <ManagerCheckIns
               key={pageKey}
-              onBack={() => navigateTo(`${basePath}/admin`)}
+              onBack={() => navigateBackTo(`${basePath}/admin`)}
             />
           ) : (
             <AdminSection

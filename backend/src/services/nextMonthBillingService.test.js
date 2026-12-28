@@ -25,10 +25,11 @@ const manager = (blocks = ["A", "B"]) => ({
 const makeQuery = (getValue) => ({
   select() { return this; },
   sort() { return this; },
+  session() { return this; },
   async lean() { return getValue(); },
 });
 
-const createModels = (members) => {
+const createModels = (members, locked = false) => {
   const saved = {
     billingOperations: [],
     gasPlan: null,
@@ -60,11 +61,16 @@ const createModels = (members) => {
       };
     },
   };
+  const OverviewModel = {
+    findOne() {
+      return makeQuery(() => (locked ? { _id: "locked-overview" } : null));
+    },
+  };
   const startSession = async () => ({
     async withTransaction(callback) { await callback(); },
     async endSession() {},
   });
-  return { UserModel, BillingModel, GasDistributionModel, saved, startSession };
+  return { UserModel, BillingModel, GasDistributionModel, OverviewModel, saved, startSession };
 };
 
 const member = (id, block) => ({
@@ -189,6 +195,19 @@ test("billing is restricted to exactly the next month", async () => {
     now: NOW,
     ...models,
   }), { statusCode: 400 });
+});
+
+test("cannot change next-month billing after the manager retires and locks its overview", async () => {
+  const models = createModels([member(MEMBER_A, "A")], true);
+  await assert.rejects(saveNextMonthBilling({
+    account: manager(["A"]),
+    billingMonth: "2027-01",
+    records: [record(MEMBER_A)],
+    gasDistribution: null,
+    now: NOW,
+    ...models,
+  }), { statusCode: 409 });
+  assert.equal(models.saved.billingOperations.length, 0);
 });
 
 test("non-manager accounts cannot access persistent billing writes", async () => {

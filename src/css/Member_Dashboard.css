@@ -101,54 +101,6 @@
   display: none;
 }
 
-/* =================================
-   PAST MONTHS BUTTON
-================================= */
-
-.past-months-button {
-  width: 88%;
-  margin: 0 6% 20px;
-  min-height: 76px;
-  border: 1px solid var(--dash-border, #dcebe0);
-  border-radius: 16px;
-  background: var(--dash-surface, #fff);
-  padding: 15px 19px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--dash-primary, #32834e);
-  cursor: pointer;
-  transition: 0.3s ease;
-}
-
-.past-months-button:hover {
-  background: var(--dash-tint, #edf7ef);
-  border-color: var(--dash-primary-mid, #b5d9bf);
-  box-shadow: 0 8px 25px var(--dash-shadow, #285b3b10);
-}
-
-.past-months-button > div {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.past-months-button strong,
-.past-months-button small {
-  display: block;
-  text-align: left;
-}
-
-.past-months-button strong {
-  font-size: 13px;
-}
-
-.past-months-button small {
-  margin-top: 5px;
-  color: var(--dash-text-muted, #9aa89d);
-  font-size: 10px;
-}
-
 .dashboard-bottom-space {
   height: 30px;
 }
@@ -474,11 +426,6 @@
     padding: 7px 9px;
   }
 
-  .past-months-button {
-    width: 90%;
-    margin-left: 5%;
-    margin-right: 5%;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

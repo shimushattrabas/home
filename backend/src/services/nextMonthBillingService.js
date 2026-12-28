@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 
 import NextMonthBilling from "../models/NextMonthBilling.js";
 import NextMonthGasDistribution from "../models/NextMonthGasDistribution.js";
+import MonthlyBasicOverview from "../models/MonthlyBasicOverview.js";
 import User from "../models/User.js";
 import { getDateKeyInTimeZone } from "../utils/date.js";
 import { resolveStoredImagePath } from "../utils/profileImage.js";
@@ -46,6 +47,11 @@ const validateBillingMonth = (month, now) => {
     throw billingError(`Billing setup is available only for ${nextMonth}.`);
   }
   return month;
+};
+
+const getPreviousMonthKey = (month) => {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
 };
 
 const validateAmount = (value, label) => {
@@ -278,10 +284,19 @@ export const saveNextMonthBilling = async ({
   UserModel = User,
   BillingModel = NextMonthBilling,
   GasDistributionModel = NextMonthGasDistribution,
+  OverviewModel = MonthlyBasicOverview,
   startSession = () => mongoose.startSession(),
 }) => {
   const authorizedBlocks = assertAccess(account);
   const selectedMonth = validateBillingMonth(billingMonth, now);
+  const lockedOverview = await OverviewModel.findOne({
+    month: getPreviousMonthKey(selectedMonth),
+    isDemo: Boolean(account.isDemo),
+    lockedAt: { $ne: null },
+  }).select("_id").lean();
+  if (lockedOverview) {
+    throw billingError("This month's manager roadmap is retired; its billing is locked.", 409);
+  }
   if (!Array.isArray(records) || records.length > MAX_BILLING_MEMBERS) {
     throw billingError("Billing records must include between 0 and 500 members.");
   }
@@ -324,6 +339,24 @@ export const saveNextMonthBilling = async ({
   const session = await startSession();
   try {
     await session.withTransaction(async () => {
+      const sourceMonth = getPreviousMonthKey(selectedMonth);
+      const sourceOverview = await OverviewModel.findOne({
+        month: sourceMonth,
+        isDemo: Boolean(account.isDemo),
+      }).session(session).lean();
+      if (sourceOverview?.lockedAt) {
+        throw billingError("This month's manager roadmap is retired; its billing is locked.", 409);
+      }
+      if (sourceOverview?.published) {
+        const overviewLock = await OverviewModel.updateOne(
+          { _id: sourceOverview._id, lockedAt: null },
+          { $inc: { __v: 1 } },
+          { session, timestamps: false }
+        );
+        if (!overviewLock.matchedCount) {
+          throw billingError("This month's manager roadmap is retired; its billing is locked.", 409);
+        }
+      }
       if (operations.length) {
         await BillingModel.bulkWrite(operations, { session, ordered: true });
       }

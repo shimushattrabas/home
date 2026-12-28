@@ -39,6 +39,8 @@ const monthlyBasicOverviewSchema = new mongoose.Schema(
     published: { type: Boolean, required: true, default: false },
     publishedAt: { type: Date, default: null },
     publishedBy: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
+    lockedAt: { type: Date, default: null },
+    lockedBy: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
     mealExpenseTotal: { type: Number, min: 0, required: true, default: 0 },
     totalMealCount: { type: Number, min: 0, required: true, default: 0 },
     mealRate: { type: Number, min: 0, required: true, default: 0 },

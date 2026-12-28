@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getMonthlyBasicOverview } from "./monthlyBasicOverviewService.js";
+import {
+  getMonthlyBasicOverview,
+  getMonthlyBasicOverviewMonthsForMember,
+  getPublishedMonthlyOverviewForMember,
+  publishMonthlyBasicOverview,
+} from "./monthlyBasicOverviewService.js";
 
 const makeQuery = (value) => ({
   select() { return this; },
@@ -89,4 +94,132 @@ test("uses total member counted meals for the monthly meal rate", async () => {
   assert.equal(result.members[0].countedMealCount, 5);
   assert.equal(result.members[1].mealCount, 8);
   assert.equal(result.members[1].countedMealCount, 8);
+});
+
+test("lists published payment months and adds next month from the 25th", async () => {
+  const OverviewModel = {
+    find() {
+      return makeQuery([
+        { month: "2026-11", nextMonth: "2026-12", publishedAt: new Date("2026-12-01") },
+      ]);
+    },
+  };
+  const params = {
+    account: { user: { _id: "000000000000000000000001" }, isDemo: false },
+    OverviewModel,
+  };
+
+  const beforeCutoff = await getMonthlyBasicOverviewMonthsForMember({
+    ...params,
+    now: new Date("2026-12-24T00:00:00.000Z"),
+  });
+  assert.deepEqual(beforeCutoff.months.map(({ month, published }) => [month, published]), [
+    ["2026-12", true],
+  ]);
+
+  const afterCutoff = await getMonthlyBasicOverviewMonthsForMember({
+    ...params,
+    now: new Date("2026-12-25T00:00:00.000Z"),
+  });
+  assert.deepEqual(afterCutoff.months.map(({ month, published }) => [month, published]), [
+    ["2027-01", false],
+    ["2026-12", true],
+  ]);
+});
+
+test("refreshes a published member overview from the source-month data", async () => {
+  const memberId = "000000000000000000000001";
+  const published = {
+    month: "2026-12",
+    nextMonth: "2027-01",
+    published: true,
+    members: [{ member: memberId, basicPayment: 9999 }],
+  };
+  const OverviewModel = {
+    findOne() { return makeQuery(published); },
+  };
+  const modelWith = (value) => ({ find() { return makeQuery(value); } });
+  const result = await getPublishedMonthlyOverviewForMember({
+    account: { user: { _id: memberId }, isDemo: false },
+    billingMonth: "2027-01",
+    now: new Date("2027-01-03T00:00:00.000Z"),
+    OverviewModel,
+    UserModel: modelWith([
+      { _id: memberId, memberId: "M-A", name: "Member A", block: "A", room: "1", monthlyRent: 1000 },
+    ]),
+    MealRecordModel: modelWith([{
+      user: memberId,
+      breakfast: { status: "verified", mealCount: 2, riceCount: 0 },
+    }]),
+    DepositModel: modelWith([]),
+    RiceContributionModel: modelWith([]),
+    MealExpenseModel: modelWith([{ cashAmount: 600, creditAmount: 0 }]),
+    MealMarketModel: modelWith([]),
+    MealCheckInModel: modelWith([]),
+    BillingModel: modelWith([{ member: memberId, minimumMealCount: 3 }]),
+  });
+
+  assert.equal(result.month, "2027-01");
+  assert.equal(result.sourceMonth, "2026-12");
+  assert.equal(result.member.mealRate, 200);
+  assert.equal(result.member.mealCount, 2);
+  assert.equal(result.member.countedMealCount, 3);
+  assert.notEqual(result.member.basicPayment, 9999);
+});
+
+test("locked published member overview stays on the finalized snapshot", async () => {
+  const memberId = "000000000000000000000001";
+  const snapshot = { member: memberId, basicPayment: 125, mealRate: 42 };
+  const OverviewModel = {
+    findOne() {
+      return makeQuery({
+        month: "2026-12",
+        nextMonth: "2027-01",
+        published: true,
+        lockedAt: new Date("2026-12-28T00:00:00.000Z"),
+        members: [snapshot],
+      });
+    },
+  };
+  const result = await getPublishedMonthlyOverviewForMember({
+    account: { user: { _id: memberId }, isDemo: false },
+    billingMonth: "2027-01",
+    OverviewModel,
+  });
+  assert.deepEqual(result.member, snapshot);
+});
+
+test("cannot republish a monthly calculation after its manager retires", async () => {
+  let attemptedWrite = false;
+  const emptyModel = { find() { return makeQuery([]); } };
+  const OverviewModel = {
+    findOne() {
+      return makeQuery({
+        published: true,
+        lockedAt: new Date("2026-12-28T00:00:00.000Z"),
+      });
+    },
+    findOneAndUpdate() {
+      attemptedWrite = true;
+      return makeQuery(null);
+    },
+  };
+
+  await assert.rejects(
+    publishMonthlyBasicOverview({
+      account: { role: "admin", isDemo: false, _id: "000000000000000000000099" },
+      now: new Date("2026-12-28T00:00:00.000Z"),
+      UserModel: emptyModel,
+      MealRecordModel: emptyModel,
+      DepositModel: emptyModel,
+      RiceContributionModel: emptyModel,
+      MealExpenseModel: emptyModel,
+      MealMarketModel: emptyModel,
+      MealCheckInModel: emptyModel,
+      BillingModel: emptyModel,
+      OverviewModel,
+    }),
+    { statusCode: 409 }
+  );
+  assert.equal(attemptedWrite, false);
 });

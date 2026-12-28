@@ -4,7 +4,7 @@ import { ensureSharedInformationAccess } from "../utils/sharedInformationAccess.
 
 const BLOCKS = ["A", "B"];
 const DIRECTORY_FIELDS = "memberId name block room profileImage status isDemo updatedAt";
-const DETAIL_FIELDS = "memberId name block room profileImage joinedAt status isDemo updatedAt";
+const DETAIL_FIELDS = "memberId name block room profileImage coverImage joinedAt status isDemo updatedAt";
 
 export const getActiveMemberDirectory = async ({ account, UserModel = User }) => {
   ensureSharedInformationAccess(account);
@@ -74,6 +74,10 @@ export const getActiveMemberDetails = async ({
       joinedAt: user.joinedAt || null,
       profileImage: resolveStoredImagePath(
         user.profileImage || "",
+        user.updatedAt?.toISOString?.() || "",
+      ),
+      coverImage: resolveStoredImagePath(
+        user.coverImage || "",
         user.updatedAt?.toISOString?.() || "",
       ),
     },

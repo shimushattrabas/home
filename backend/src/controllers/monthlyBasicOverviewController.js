@@ -1,5 +1,6 @@
 import {
   getMonthlyBasicOverview,
+  getMonthlyBasicOverviewMonthsForMember,
   getPublishedMonthlyOverviewForMember,
   publishMonthlyBasicOverview,
 } from "../services/monthlyBasicOverviewService.js";
@@ -33,9 +34,21 @@ export const publishMonthlyBasicOverviewController = async (req, res) => {
 
 export const getPublishedMonthlyOverviewForMemberController = async (req, res) => {
   try {
-    const data = await getPublishedMonthlyOverviewForMember({ account: req.account });
+    const data = await getPublishedMonthlyOverviewForMember({
+      account: req.account,
+      billingMonth: req.params.billingMonth,
+    });
     return res.status(200).json(data);
   } catch (error) {
     return respondWithError(res, error, "Unable to load published monthly overview");
+  }
+};
+
+export const getMonthlyBasicOverviewMonthsForMemberController = async (req, res) => {
+  try {
+    const data = await getMonthlyBasicOverviewMonthsForMember({ account: req.account });
+    return res.status(200).json(data);
+  } catch (error) {
+    return respondWithError(res, error, "Unable to load monthly overview history");
   }
 };

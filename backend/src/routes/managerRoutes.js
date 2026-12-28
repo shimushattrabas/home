@@ -60,6 +60,15 @@ import {
   getMonthlyBasicOverviewController,
   publishMonthlyBasicOverviewController,
 } from "../controllers/monthlyBasicOverviewController.js";
+import {
+  addManagerMonthlyBasicPaymentCollectionController,
+  getManagerMonthlyBasicPaymentCollectionController,
+  getManagerMonthlyBasicPaymentMemberController,
+} from "../controllers/monthlyBasicPaymentCollectionController.js";
+import {
+  getManagerMonthlyRoadmapController,
+  retireManagerForMonthController,
+} from "../controllers/managerMonthlyRoadmapController.js";
 
 const router = express.Router();
 
@@ -73,6 +82,20 @@ router.route("/next-month-billing")
 router.route("/monthly-basic-overview")
   .get(authMiddleware, getMonthlyBasicOverviewController)
   .post(authMiddleware, publishMonthlyBasicOverviewController);
+router.get("/monthly-basic-payments", authMiddleware, getManagerMonthlyBasicPaymentCollectionController);
+router.get(
+  "/monthly-basic-payments/:billingMonth/members/:memberId",
+  authMiddleware,
+  getManagerMonthlyBasicPaymentMemberController
+);
+router.post(
+  "/monthly-basic-payments/:billingMonth/members/:memberId/payments",
+  authMiddleware,
+  addManagerMonthlyBasicPaymentCollectionController
+);
+router.route("/manager-roadmap")
+  .get(authMiddleware, getManagerMonthlyRoadmapController)
+  .post(authMiddleware, retireManagerForMonthController);
 router.get("/members/:memberId", authMiddleware, getManagerMember);
 router.get("/members/:memberId/meal-requests/upcoming", authMiddleware, getManagerMemberUpcomingMealRequests);
 router.put("/members/:memberId/meal-requests", authMiddleware, updateManagerMemberMealRequest);

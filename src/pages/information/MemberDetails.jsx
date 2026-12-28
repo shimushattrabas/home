@@ -14,7 +14,7 @@ const resolveImageUrl = (value) => {
     (import.meta.env.DEV ? "http://localhost:5000" : "")
   ).replace(/\/+$/, "");
   if (apiBase) return `${apiBase}${value.startsWith("/") ? "" : "/"}${value}`;
-  if (value.startsWith("uploads/") || value.startsWith("/uploads/")) return "";
+  if (value.startsWith("uploads/")) return `/${value}`;
   return value;
 };
 
@@ -45,6 +45,8 @@ export default function MemberDetails({ memberId, onBack }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [imageFailed, setImageFailed] = useState(false);
+  const [coverImageFailed, setCoverImageFailed] = useState(false);
+  const [coverImageLoaded, setCoverImageLoaded] = useState(false);
 
   const loadMember = useCallback(async () => {
     setLoading(true);
@@ -53,6 +55,8 @@ export default function MemberDetails({ memberId, onBack }) {
       const result = await apiRequest(`/api/member/members/${encodeURIComponent(memberId)}`);
       setMember(result.member);
       setImageFailed(false);
+      setCoverImageFailed(false);
+      setCoverImageLoaded(false);
     } catch (error) {
       setLoadError(error?.data?.message || error.message || "Unable to load member profile.");
     } finally {
@@ -65,6 +69,8 @@ export default function MemberDetails({ memberId, onBack }) {
   }, [loadMember]);
 
   const image = resolveImageUrl(member?.profileImage);
+  const coverImage = resolveImageUrl(member?.coverImage);
+  const showCoverImage = coverImage && coverImageLoaded && !coverImageFailed;
 
   return (
     <main className={styles.profilePage}>
@@ -107,7 +113,18 @@ export default function MemberDetails({ memberId, onBack }) {
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
             transition={{ duration: reduceMotion ? 0.12 : 0.28, ease: "easeOut" }}
           >
-            <section className={styles.profileHero}>
+            <section className={`${styles.profileHero} ${showCoverImage ? styles.profileHeroWithCover : ""}`}>
+              {coverImage && !coverImageFailed && (
+                <img
+                  key={coverImage}
+                  className={`${styles.profileHeroCover} ${coverImageLoaded ? "" : styles.profileHeroCoverPending}`}
+                  src={coverImage}
+                  alt=""
+                  aria-hidden="true"
+                  onLoad={() => setCoverImageLoaded(true)}
+                  onError={() => setCoverImageFailed(true)}
+                />
+              )}
               <img
                 className={styles.profileAvatar}
                 src={!imageFailed && image ? image : defaultProfileImage}

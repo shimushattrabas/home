@@ -60,9 +60,15 @@ const sumMealRecords = (records) => {
   return { mealCount, riceConsumed: Math.round(riceConsumed * 10000) / 10000 };
 };
 
-export const getMonthlyBasicOverview = async ({
+const getNextMonth = (month) => {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 7);
+};
+
+const calculateMonthlyBasicOverview = async ({
   account,
   now = new Date(),
+  sourceMonth,
   UserModel = User,
   MealRecordModel = MealRecord,
   DepositModel = DepositRecord,
@@ -72,9 +78,13 @@ export const getMonthlyBasicOverview = async ({
   MealCheckInModel = MealCheckIn,
   BillingModel = NextMonthBilling,
   OverviewModel = MonthlyBasicOverview,
-}) => {
-  ensureManagerAccess(account);
-  const { current: month, next: nextMonth } = getCurrentAndNextMonth(now);
+}, requireManagerAccess = true) => {
+  if (requireManagerAccess) ensureManagerAccess(account);
+  const month = sourceMonth || getCurrentAndNextMonth(now).current;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw overviewError("Choose a valid overview month.");
+  }
+  const nextMonth = getNextMonth(month);
   const { start, end } = getMonthBounds(month);
   const isDemo = Boolean(account.isDemo);
 
@@ -214,7 +224,8 @@ export const getMonthlyBasicOverview = async ({
 
   const confirmedBlocks = new Set(checkIns.filter((item) => item.status === "confirmed").map((item) => item.block));
   const missingPublishBlocks = BLOCKS.filter((block) => !confirmedBlocks.has(block));
-  const canPublish = missingPublishBlocks.length === 0;
+  const lockedAt = published?.lockedAt || null;
+  const canPublish = missingPublishBlocks.length === 0 && !lockedAt;
 
   return {
     success: true,
@@ -228,18 +239,26 @@ export const getMonthlyBasicOverview = async ({
     missingPublishBlocks,
     published: Boolean(published?.published),
     publishedAt: published?.publishedAt || null,
+    lockedAt,
     members: memberRows,
   };
 };
 
+export const getMonthlyBasicOverview = (params) => calculateMonthlyBasicOverview(params);
+
 export const publishMonthlyBasicOverview = async (params) => {
   const preview = await getMonthlyBasicOverview(params);
+  if (preview.lockedAt) {
+    throw overviewError("This monthly overview is locked after manager retirement.", 409);
+  }
   if (!preview.canPublish) {
     throw overviewError(`Publishing is available after dinner check-in is confirmed for ${preview.missingPublishBlocks.join(" and ")}.`);
   }
   const { account, OverviewModel = MonthlyBasicOverview } = params;
-  const saved = await OverviewModel.findOneAndUpdate(
-      { month: preview.month, isDemo: Boolean(account.isDemo) },
+  let saved;
+  try {
+    saved = await OverviewModel.findOneAndUpdate(
+      { month: preview.month, isDemo: Boolean(account.isDemo), lockedAt: null },
       {
         $set: {
           nextMonth: preview.nextMonth,
@@ -254,28 +273,108 @@ export const publishMonthlyBasicOverview = async (params) => {
       },
       { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
     ).lean();
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw overviewError("This monthly overview was locked or updated by another manager. Reload before continuing.", 409);
+    }
+    throw error;
+  }
+  if (!saved) {
+    throw overviewError("This monthly overview was locked or updated by another manager. Reload before continuing.", 409);
+  }
   return { success: true, published: true, month: preview.month, overview: saved };
 };
 
 export const getPublishedMonthlyOverviewForMember = async ({
   account,
+  billingMonth,
   now = new Date(),
   OverviewModel = MonthlyBasicOverview,
+  UserModel = User,
+  MealRecordModel = MealRecord,
+  DepositModel = DepositRecord,
+  RiceContributionModel = RiceContribution,
+  MealExpenseModel = MealExpense,
+  MealMarketModel = MealMarket,
+  MealCheckInModel = MealCheckIn,
+  BillingModel = NextMonthBilling,
 }) => {
   if (!account?.user?._id) throw overviewError("Member profile required.", 403);
-  const { current } = getCurrentAndNextMonth(now);
+  if (typeof billingMonth !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(billingMonth)) {
+    throw overviewError("Choose a valid payment month.");
+  }
   const published = await OverviewModel.findOne({
-    month: current,
+    nextMonth: billingMonth,
     isDemo: Boolean(account.isDemo),
     published: true,
   }).lean();
   if (!published) throw overviewError("Monthly basic payment overview is not published yet.", 404);
-  const member = published.members.find((row) => String(row.member) === String(account.user._id));
+  const publishedMember = published.members.find((row) => String(row.member) === String(account.user._id));
+  if (!publishedMember) throw overviewError("Your monthly overview is unavailable.", 404);
+  let member = publishedMember;
+  if (!published.lockedAt) {
+    const overview = await calculateMonthlyBasicOverview({
+      account,
+      now,
+      sourceMonth: published.month,
+      OverviewModel,
+      UserModel,
+      MealRecordModel,
+      DepositModel,
+      RiceContributionModel,
+      MealExpenseModel,
+      MealMarketModel,
+      MealCheckInModel,
+      BillingModel,
+    }, false);
+    member = overview.members.find((row) => String(row.member) === String(account.user._id)) || publishedMember;
+  }
   if (!member) throw overviewError("Your monthly overview is unavailable.", 404);
   return {
     success: true,
-    month: published.month,
+    month: billingMonth,
+    sourceMonth: published.month,
     publishedAt: published.publishedAt,
     member,
+  };
+};
+
+export const getMonthlyBasicOverviewMonthsForMember = async ({
+  account,
+  now = new Date(),
+  OverviewModel = MonthlyBasicOverview,
+}) => {
+  if (!account?.user?._id) throw overviewError("Member profile required.", 403);
+  const isDemo = Boolean(account.isDemo);
+  const published = await OverviewModel.find({ isDemo, published: true })
+    .select("month nextMonth publishedAt")
+    .lean();
+  const monthsByPaymentMonth = new Map(published.map((overview) => [
+    overview.nextMonth,
+    {
+      month: overview.nextMonth,
+      sourceMonth: overview.month,
+      published: true,
+      publishedAt: overview.publishedAt || null,
+    },
+  ]));
+
+  const today = getDateKeyInTimeZone(now, getAppTimeZone());
+  if (Number(today.slice(-2)) >= 25) {
+    const { next } = getCurrentAndNextMonth(now);
+    if (!monthsByPaymentMonth.has(next)) {
+      const sourceMonth = today.slice(0, 7);
+      monthsByPaymentMonth.set(next, {
+        month: next,
+        sourceMonth,
+        published: false,
+        publishedAt: null,
+      });
+    }
+  }
+
+  return {
+    success: true,
+    months: [...monthsByPaymentMonth.values()].sort((left, right) => right.month.localeCompare(left.month)),
   };
 };

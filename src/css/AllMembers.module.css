@@ -339,6 +339,9 @@
 
 .profileHero {
   min-width: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   padding: 22px;
   display: flex;
   align-items: center;
@@ -347,6 +350,40 @@
   border: 1px solid var(--dash-border, #e5eee7);
   border-radius: 18px;
   box-shadow: 0 6px 20px var(--dash-shadow, #25452e08);
+}
+
+.profileHeroWithCover::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--dash-surface, #fff) 66%, transparent),
+    color-mix(in srgb, var(--dash-surface, #fff) 48%, transparent)
+  );
+  content: "";
+}
+
+.profileHeroCover {
+  position: absolute;
+  z-index: 0;
+  inset: -10px;
+  width: calc(100% + 20px);
+  height: calc(100% + 20px);
+  object-fit: cover;
+  filter: blur(7px);
+  transform: scale(1.02);
+  pointer-events: none;
+}
+
+.profileHeroCoverPending {
+  visibility: hidden;
+}
+
+.profileHero > :not(.profileHeroCover) {
+  position: relative;
+  z-index: 2;
 }
 
 .profileAvatar {

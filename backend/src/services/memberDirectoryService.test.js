@@ -115,7 +115,7 @@ test("member details include only directory-safe profile fields", async () => {
         });
         return {
           select(fields) {
-            assert.equal(fields, "memberId name block room profileImage joinedAt status isDemo updatedAt");
+            assert.equal(fields, "memberId name block room profileImage coverImage joinedAt status isDemo updatedAt");
             return this;
           },
           lean: async () => ({
@@ -124,6 +124,7 @@ test("member details include only directory-safe profile fields", async () => {
             block: "A",
             room: "1",
             joinedAt: "2026-01-01T00:00:00.000Z",
+            coverImage: "/uploads/member-cover.jpg",
             fatherName: "Must not be returned",
             motherPhone: "Must not be returned",
           }),
@@ -139,6 +140,7 @@ test("member details include only directory-safe profile fields", async () => {
     room: "1",
     joinedAt: "2026-01-01T00:00:00.000Z",
     profileImage: "",
+    coverImage: "/uploads/member-cover.jpg",
   });
 });
 

@@ -46,6 +46,7 @@ function getInitialPreference() {
 export function ThemeProvider({ children }) {
   const [preference, setPreference] = useState(getInitialPreference);
   const [accountId, setAccountId] = useState(() => getAccountId(getToken()));
+  const [isPreviousManager, setIsPreviousManager] = useState(false);
   const [persistenceError, setPersistenceError] = useState("");
   const saveQueue = useRef(Promise.resolve());
   const saveRevision = useRef(0);
@@ -74,11 +75,21 @@ export function ThemeProvider({ children }) {
   }, [applyPreference, preference]);
 
   useEffect(() => {
+    const root = document.documentElement;
+    if (isPreviousManager) {
+      root.dataset.managerTerm = "previous";
+    } else {
+      delete root.dataset.managerTerm;
+    }
+  }, [isPreviousManager]);
+
+  useEffect(() => {
     let active = true;
     const refreshAccountPreference = () => {
       const token = getToken();
       const nextAccountId = getAccountId(token);
       setAccountId(nextAccountId);
+      setIsPreviousManager(false);
       setPersistenceError("");
 
       if (!token || !nextAccountId) {
@@ -96,6 +107,10 @@ export function ThemeProvider({ children }) {
           const savedPreference = isThemeOption(data?.account?.themePreference)
             ? data.account.themePreference
             : "system";
+          setIsPreviousManager(
+            data?.account?.role === "manager" &&
+            data?.account?.managerAssignmentStatus === "awaiting_settlement"
+          );
           savePreference(cacheKey, savedPreference);
           applyPreference(savedPreference);
         })

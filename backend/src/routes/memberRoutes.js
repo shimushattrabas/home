@@ -17,7 +17,11 @@ import {
   updateMyMealPause,
 } from "../controllers/memberMealRequestController.js";
 import { getMemberMealMarketInformationController } from "../controllers/memberMealInformationController.js";
-import { getPublishedMonthlyOverviewForMemberController } from "../controllers/monthlyBasicOverviewController.js";
+import { getMemberBalanceController } from "../controllers/memberBalanceController.js";
+import {
+  getMonthlyBasicOverviewMonthsForMemberController,
+  getPublishedMonthlyOverviewForMemberController,
+} from "../controllers/monthlyBasicOverviewController.js";
 
 const router = express.Router();
 
@@ -26,7 +30,9 @@ router.get("/dashboard", authMiddleware, getMemberDashboard);
 router.get("/members", authMiddleware, getMemberDirectory);
 router.get("/members/:memberId", authMiddleware, getMemberDirectoryProfile);
 router.get("/meal-market-information", authMiddleware, getMemberMealMarketInformationController);
-router.get("/monthly-basic-overview", authMiddleware, getPublishedMonthlyOverviewForMemberController);
+router.get("/balance", authMiddleware, getMemberBalanceController);
+router.get("/monthly-basic-overview", authMiddleware, getMonthlyBasicOverviewMonthsForMemberController);
+router.get("/monthly-basic-overview/:billingMonth", authMiddleware, getPublishedMonthlyOverviewForMemberController);
 // Protected today's meal information for the authenticated member only.
 router.get("/meals/today", authMiddleware, getMemberTodayMeal);
 // Protected month-based meal history for the authenticated member only.

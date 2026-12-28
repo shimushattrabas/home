@@ -93,7 +93,7 @@ const getLegacyManagers = async ({
   });
 };
 
-const activateDueAssignments = async (
+export const activateDueAssignments = async (
   now = new Date(),
   { AccountModel = Account, AssignmentModel = ManagerAssignment } = {}
 ) => {

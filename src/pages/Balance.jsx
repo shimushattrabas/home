@@ -1,506 +1,426 @@
-
-import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
-  Wallet,
   ArrowDownLeft,
+  ArrowUpRight,
   CalendarDays,
+  CheckCircle2,
   ChevronDown,
+  CircleDollarSign,
+  Clock3,
+  LockKeyhole,
+  RefreshCw,
+  ReceiptText,
   Utensils,
-  Home,
-  Zap,
-  Wifi,
-  Users,
-  TrendingUp,
-  CheckCircle2
+  Wallet,
 } from "lucide-react";
 
+import { apiRequest } from "../api/client";
 import styles from "../css/Balance.module.css";
 
-const deposits = [
-  {
-    id: 1,
-    date: "08 December 2026",
-    amount: 2500,
-    type: "Meal Balance",
-    description: "Meal account deposit",
-    details: [
-      { name: "Meal balance added", amount: 2500 }
-    ]
-  },
-  {
-    id: 2,
-    date: "03 December 2026",
-    amount: 1800,
-    type: "Monthly Advance",
-    description: "Prepaid expenses",
-    details: [
-      { name: "House rent", amount: 1200 },
-      { name: "Electricity bill", amount: 400 },
-      { name: "WiFi bill", amount: 200 }
-    ]
-  },
-  {
-    id: 3,
-    date: "01 December 2026",
-    amount: 1200,
-    type: "Meal Balance",
-    description: "Meal account deposit",
-    details: [
-      { name: "Meal balance added", amount: 1200 }
-    ]
-  }
+const formatMoney = (value) => `৳${Number(value || 0).toLocaleString("en-BD", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+})}`;
+
+const formatMonth = (month) => {
+  if (!month) return "Monthly payment";
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1, 1))
+    .toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+};
+
+const formatDate = (date) => {
+  if (!date) return "Date not recorded";
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day))
+    .toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+};
+
+const BILL_ITEMS = [
+  ["House rent", "houseRent"],
+  ["Wi-Fi", "wifiAmount"],
+  ["Electricity", "electricityAmount"],
+  ["Gas", "gasAmount"],
+  ["Khala", "khalaAmount"],
+  ["Other", "otherAmount"],
+  ["Feast meal", "feastMealAmount"],
 ];
 
-const unpaidBalances = [
-  {
-    id: "dec",
-    month: "December 2026",
-    label: "Current Month",
-    amount: 650,
-    manager: "বর্তমান ম্যানেজারের নাম",
-    details: [
-      { name: "খালার বিল", amount: 500, icon: Users },
-      { name: "এই মাসের Meal ঘাটতি", amount: 150, icon: Utensils }
-    ],
-    carryForward: {
-      previous: 200,
-      deposits: 2500,
-      expense: 2650,
-      currentDeficit: 150,
-      totalDeficit: 350
-    }
-  },
-  {
-    id: "nov",
-    month: "November 2026",
-    label: "Previous Month",
-    amount: 600,
-    manager: "পূর্ববর্তী ম্যানেজারের নাম",
-    details: [
-      { name: "খালার বিল", amount: 400, icon: Users },
-      { name: "Meal ঘাটতি", amount: 200, icon: Utensils }
-    ]
-  }
-];
-
-const monthlyExpenses = [
-  { month: "Jul", amount: 11200, height: 68 },
-  { month: "Aug", amount: 12400, height: 76 },
-  { month: "Sep", amount: 10500, height: 64 },
-  { month: "Oct", amount: 13100, height: 90 },
-  { month: "Nov", amount: 11800, height: 73 },
-  { month: "Dec", amount: 9400, height: 58 }
-];
-
-const pastSettlements = [
-  { month: "October 2026", amount: 0, status: "Paid" },
-  { month: "September 2026", amount: 0, status: "Paid" },
-  { month: "August 2026", amount: 0, status: "Paid" },
-  { month: "July 2026", amount: 0, status: "Paid" }
-];
-
-const formatMoney = (amount) =>
-  `৳ ${amount.toLocaleString("en-BD")}`;
-
-function Balance() {
-  const [expandedDeposit, setExpandedDeposit] = useState(null);
-  const [expandedBalance, setExpandedBalance] = useState(null);
-  const [showPastMonths, setShowPastMonths] = useState(false);
-
-  const totalDeposit = deposits.reduce(
-    (total, item) => total + item.amount,
-    0
-  );
-
+function SummaryCard({ icon: Icon, label, value, note, tone = "default", reduceMotion, index }) {
+  const toneClass = tone === "warning"
+    ? styles.summaryWarning
+    : tone === "success"
+      ? styles.summarySuccess
+      : "";
   return (
-    <div className={styles.balancePage}>
-
-      {/* Deposit Overview */}
-      <motion.section
-        className={styles.depositOverview}
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35 }}
-      >
-        <div className={styles.overviewTop}>
-          <div>
-            <span className={styles.eyebrow}>
-              YOUR DEPOSITS
-            </span>
-            <h2>Total Deposit</h2>
-          </div>
-
-          <div className={styles.overviewIcon}>
-            <Wallet size={25} />
-          </div>
-        </div>
-
-        <h1>{formatMoney(totalDeposit)}</h1>
-
-        <div className={styles.overviewFooter}>
-          <span>
-            <ArrowDownLeft size={15} />
-            {deposits.length} Deposits
-          </span>
-          <span>December 2026</span>
-        </div>
-      </motion.section>
-
-      {/* Deposit History */}
-      <section className={styles.section}>
-        <div className={styles.sectionHeading}>
-          <div>
-            <span className={styles.eyebrow}>
-              TRANSACTION HISTORY
-            </span>
-            <h2>Deposit History</h2>
-          </div>
-          <span className={styles.countBadge}>
-            {deposits.length} Records
-          </span>
-        </div>
-
-        <div className={styles.depositList}>
-          {deposits.map((deposit) => {
-            const isOpen = expandedDeposit === deposit.id;
-
-            return (
-              <motion.div
-                layout
-                key={deposit.id}
-                className={`${styles.depositCard} ${
-                  isOpen ? styles.expanded : ""
-                }`}
-              >
-                <button
-                  className={styles.depositButton}
-                  onClick={() =>
-                    setExpandedDeposit(isOpen ? null : deposit.id)
-                  }
-                  aria-expanded={isOpen}
-                >
-                  <div className={styles.depositIcon}>
-                    <ArrowDownLeft size={20} />
-                  </div>
-
-                  <div className={styles.depositInfo}>
-                    <strong>{formatMoney(deposit.amount)}</strong>
-                    <span>{deposit.date}</span>
-                  </div>
-
-                  <div className={styles.depositRight}>
-                    <span>{deposit.type}</span>
-                    <ChevronDown
-                      size={18}
-                      className={isOpen ? styles.rotated : ""}
-                    />
-                  </div>
-                </button>
-
-                <AnimatePresence initial={false}>
-                  {isOpen && (
-                    <motion.div
-                      className={styles.depositDetails}
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                    >
-                      <p>{deposit.description}</p>
-
-                      {deposit.details.map((item, index) => (
-                        <div
-                          className={styles.detailRow}
-                          key={index}
-                        >
-                          <span>{item.name}</span>
-                          <strong>{formatMoney(item.amount)}</strong>
-                        </div>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Unpaid Balance */}
-      <section className={styles.section}>
-        <div className={styles.sectionHeading}>
-          <div>
-            <span className={styles.eyebrow}>
-              PAYMENT REQUIRED
-            </span>
-            <h2>Unpaid Balance</h2>
-            <p>Current and previous month dues</p>
-          </div>
-          <div className={styles.pendingIcon}>
-            <Wallet size={21} />
-          </div>
-        </div>
-
-        <div className={styles.balanceList}>
-          {unpaidBalances.map((balance) => {
-            const isOpen = expandedBalance === balance.id;
-
-            return (
-              <motion.div
-                layout
-                key={balance.id}
-                className={`${styles.balanceCard} ${
-                  isOpen ? styles.balanceExpanded : ""
-                }`}
-              >
-                <button
-                  className={styles.balanceButton}
-                  onClick={() =>
-                    setExpandedBalance(isOpen ? null : balance.id)
-                  }
-                  aria-expanded={isOpen}
-                >
-                  <div className={styles.balanceHeader}>
-                    <span className={styles.monthName}>
-                      <CalendarDays size={15} />
-                      {balance.month}
-                    </span>
-
-                    <span
-                      className={
-                        balance.id === "dec"
-                          ? styles.currentBadge
-                          : styles.previousBadge
-                      }
-                    >
-                      {balance.label}
-                    </span>
-                  </div>
-
-                  <div className={styles.balanceFooter}>
-                    <div>
-                      <strong>{formatMoney(balance.amount)}</strong>
-                      <span>
-                        Pay to: {balance.manager}
-                      </span>
-                    </div>
-
-                    <div className={styles.expandIcon}>
-                      <ChevronDown
-                        size={20}
-                        className={isOpen ? styles.rotated : ""}
-                      />
-                    </div>
-                  </div>
-                </button>
-
-                <AnimatePresence initial={false}>
-                  {isOpen && (
-                    <motion.div
-                      className={styles.balanceDetails}
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                    >
-                      <div className={styles.breakdownTitle}>
-                        <span>PAYMENT BREAKDOWN</span>
-                        <strong>{balance.month}</strong>
-                      </div>
-
-                      {balance.details.map((item, index) => {
-                        const Icon = item.icon;
-
-                        return (
-                          <div
-                            className={styles.breakdownRow}
-                            key={index}
-                          >
-                            <span>
-                              <Icon size={17} />
-                              {item.name}
-                            </span>
-                            <strong>{formatMoney(item.amount)}</strong>
-                          </div>
-                        );
-                      })}
-
-                      {balance.carryForward && (
-                        <div className={styles.mealCarry}>
-                          <div className={styles.carryHeading}>
-                            <Utensils size={18} />
-                            <strong>Meal Balance Summary</strong>
-                          </div>
-
-                          <div className={styles.breakdownRow}>
-                            <span>Previous month deficit</span>
-                            <strong>
-                              {formatMoney(balance.carryForward.previous)}
-                            </strong>
-                          </div>
-
-                          <div className={styles.breakdownRow}>
-                            <span>This month's deposits</span>
-                            <strong>
-                              +{formatMoney(balance.carryForward.deposits)}
-                            </strong>
-                          </div>
-
-                          <div className={styles.breakdownRow}>
-                            <span>This month's meal expense</span>
-                            <strong>
-                              −{formatMoney(balance.carryForward.expense)}
-                            </strong>
-                          </div>
-
-                          <div className={styles.carryResult}>
-                            <span>This month's new deficit</span>
-                            <strong>
-                              {formatMoney(
-                                balance.carryForward.currentDeficit
-                              )}
-                            </strong>
-                          </div>
-
-                          <p>
-                            Total meal deficit carried forward:
-                            {" "}
-                            <strong>
-                              {formatMoney(
-                                balance.carryForward.totalDeficit
-                              )}
-                            </strong>
-                          </p>
-                        </div>
-                      )}
-
-                      <div className={styles.prepaidInfo}>
-                        <span>
-                          <CheckCircle2 size={16} />
-                          Prepaid expenses
-                        </span>
-
-                        <p>
-                          House rent, electricity and WiFi are
-                          recorded as prepaid expenses.
-                        </p>
-                      </div>
-
-                      <div className={styles.totalDue}>
-                        <span>Total payable to this manager</span>
-                        <strong>{formatMoney(balance.amount)}</strong>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Monthly Expense Chart */}
-      <section className={styles.expenseSection}>
-        <div className={styles.sectionHeading}>
-          <div>
-            <span className={styles.eyebrow}>
-              SPENDING OVERVIEW
-            </span>
-            <h2>Monthly Expense</h2>
-            <p>Compare your monthly expenses</p>
-          </div>
-
-          <div className={styles.chartIcon}>
-            <TrendingUp size={21} />
-          </div>
-        </div>
-
-        <div className={styles.chart}>
-          <div className={styles.chartBars}>
-            {monthlyExpenses.map((item) => (
-              <div className={styles.chartColumn} key={item.month}>
-                <span className={styles.barAmount}>
-                  {(item.amount / 1000).toFixed(1)}k
-                </span>
-
-                <div className={styles.barTrack}>
-                  <motion.div
-                    className={`${styles.bar} ${
-                      item.month === "Dec" ? styles.currentBar : ""
-                    }`}
-                    initial={{ height: 0 }}
-                    animate={{ height: `${item.height}%` }}
-                    transition={{ duration: 0.7 }}
-                  />
-                </div>
-
-                <span
-                  className={
-                    item.month === "Dec"
-                      ? styles.currentMonth
-                      : styles.monthLabel
-                  }
-                >
-                  {item.month}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className={styles.chartFooter}>
-          <span>Monthly total expense</span>
-          <span>July – December</span>
-        </div>
-      </section>
-
-      {/* Past Months */}
-      <section className={styles.pastSection}>
-        <button
-          className={styles.pastButton}
-          onClick={() => setShowPastMonths(!showPastMonths)}
-          aria-expanded={showPastMonths}
-        >
-          <div>
-            <div className={styles.pastIcon}>
-              <CalendarDays size={21} />
-            </div>
-            <div>
-              <strong>View Past Months</strong>
-              <span>See previous settlement history</span>
-            </div>
-          </div>
-
-          <ChevronDown
-            size={20}
-            className={showPastMonths ? styles.rotated : ""}
-          />
-        </button>
-
-        <AnimatePresence initial={false}>
-          {showPastMonths && (
-            <motion.div
-              className={styles.pastList}
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-            >
-              {pastSettlements.map((item) => (
-                <div className={styles.pastRow} key={item.month}>
-                  <div>
-                    <strong>{item.month}</strong>
-                    <span>{item.status}</span>
-                  </div>
-                  <CheckCircle2 size={19} />
-                </div>
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </section>
-
-      <div className={styles.bottomSpace}></div>
-    </div>
+    <motion.article
+      className={`${styles.summaryCard} ${toneClass}`}
+      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, delay: reduceMotion ? 0 : index * 0.05 }}
+    >
+      <span className={styles.summaryIcon}><Icon size={19} /></span>
+      <span className={styles.summaryLabel}>{label}</span>
+      <strong>{value}</strong>
+      <small>{note}</small>
+    </motion.article>
   );
 }
 
-export default Balance;
+function BillCard({ bill, expanded, onToggle, reduceMotion }) {
+  const status = bill.remaining <= 0
+    ? "Paid"
+    : bill.totalPaid > 0
+      ? "Partially paid"
+      : "Due";
+  const StatusIcon = status === "Paid" ? CheckCircle2 : Clock3;
+
+  return (
+    <motion.article
+      layout
+      className={`${styles.billCard} ${expanded ? styles.billExpanded : ""}`}
+      initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22 }}
+    >
+      <button
+        type="button"
+        className={styles.billButton}
+        onClick={onToggle}
+        aria-expanded={expanded}
+      >
+        <span className={styles.billIcon}><ReceiptText size={20} /></span>
+        <span className={styles.billHeading}>
+          <strong>{formatMonth(bill.billingMonth)}</strong>
+          <small>Calculated from {formatMonth(bill.sourceMonth)}</small>
+        </span>
+        <span className={`${styles.billStatus} ${status === "Paid" ? styles.statusPaid : status === "Due" ? styles.statusDue : styles.statusPartial}`}>
+          <StatusIcon size={14} />{status}
+        </span>
+        <span className={styles.billAmount}>
+          <strong>{formatMoney(bill.remaining)}</strong>
+          <small>remaining</small>
+        </span>
+        <ChevronDown className={`${styles.billChevron} ${expanded ? styles.rotated : ""}`} size={18} />
+      </button>
+
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <motion.div
+            className={styles.billDetails}
+            initial={reduceMotion ? false : { height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={reduceMotion ? undefined : { height: 0, opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0.12 : 0.2 }}
+          >
+            <div className={styles.billTotals}>
+              <div><span>Total bill</span><strong>{formatMoney(bill.basicPayment)}</strong></div>
+              <div><span>Paid so far</span><strong>{formatMoney(bill.totalPaid)}</strong></div>
+              <div className={styles.billRemaining}><span>Still due</span><strong>{formatMoney(bill.remaining)}</strong></div>
+            </div>
+
+            <div className={styles.detailSection}>
+              <h3>Bill breakdown</h3>
+              {BILL_ITEMS.map(([label, key]) => (
+                <div className={styles.detailRow} key={key}>
+                  <span>{label}</span><strong>{formatMoney(bill.breakdown?.[key])}</strong>
+                </div>
+              ))}
+              <div className={styles.detailRow}>
+                <span>Meal rate</span>
+                <strong>{formatMoney(bill.mealRate)}</strong>
+              </div>
+              <div className={styles.detailRow}>
+                <span>Meals · actual / minimum / counted</span>
+                <strong>{bill.mealCount} / {bill.minimumMealCount} / {bill.countedMealCount}</strong>
+              </div>
+              <div className={styles.detailRow}>
+                <span>Meal deposit</span>
+                <strong>{formatMoney(bill.mealDeposit)}</strong>
+              </div>
+              <div className={styles.detailRow}>
+                <span>Meal balance</span>
+                <strong>{formatMoney(bill.mealBalance)}</strong>
+              </div>
+              <div className={styles.detailRow}>
+                <span>Rice remaining</span>
+                <strong>{Number(bill.riceBalance || 0).toLocaleString("en-BD", { maximumFractionDigits: 4 })} pots</strong>
+              </div>
+            </div>
+
+            <div className={styles.paymentHistory}>
+              <h3>Recorded payments</h3>
+              {bill.payments.length ? bill.payments.map((payment) => (
+                <div className={styles.paymentRow} key={payment.id}>
+                  <span><ArrowDownLeft size={15} />{formatDate(payment.date)}</span>
+                  <strong>{formatMoney(payment.amount)}</strong>
+                </div>
+              )) : (
+                <p>No payments have been recorded for this bill yet.</p>
+              )}
+              {bill.lockedAt && <small className={styles.lockedNote}><LockKeyhole size={13} /> Finalized bill</small>}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.article>
+  );
+}
+
+export default function Balance() {
+  const reduceMotion = useReducedMotion();
+  const [data, setData] = useState(null);
+  const [selectedBillingMonth, setSelectedBillingMonth] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [expandedBill, setExpandedBill] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    apiRequest("/api/member/balance")
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        setSelectedBillingMonth(result.bills?.[0]?.billingMonth || "");
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError?.data?.message || loadError.message || "Unable to load your balance.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [attempt]);
+
+  if (loading) {
+    return (
+      <section className={styles.pageState}>
+        <span className={styles.stateSpinner}><RefreshCw size={21} /></span>
+        <strong>Loading your balance</strong>
+        <p>Gathering deposits and published monthly bills…</p>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className={styles.pageState}>
+        <span className={`${styles.stateSpinner} ${styles.stateError}`}><Wallet size={21} /></span>
+        <strong>Balance unavailable</strong>
+        <p>{error}</p>
+        <button type="button" className={styles.retryButton} onClick={() => setAttempt((value) => value + 1)}>
+          <RefreshCw size={16} /> Try again
+        </button>
+      </section>
+    );
+  }
+
+  const { summary, bills, deposits, pendingBill } = data;
+  const selectedBill = bills.find((bill) => bill.billingMonth === selectedBillingMonth) || bills[0] || null;
+
+  return (
+    <motion.main
+      className={styles.balancePage}
+      initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24 }}
+    >
+      <header className={styles.pageHeader}>
+        <div>
+          <span className={styles.eyebrow}>PERSONAL FINANCES</span>
+          <h1>Your Balance</h1>
+          <p>Deposits, meal account and Monthly Basic Payment at a glance.</p>
+        </div>
+        <span className={styles.headerIcon}><Wallet size={23} /></span>
+      </header>
+
+      <motion.section
+        className={styles.balanceHero}
+        initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+      >
+        <div className={styles.heroTop}>
+          <span><CalendarDays size={17} /> MONTHLY PERSONAL TOTALS</span>
+          {bills.length > 0 && (
+            <label className={styles.monthPicker}>
+              <span className={styles.visuallyHidden}>Choose a monthly calculation</span>
+              <select
+                value={selectedBill?.billingMonth || ""}
+                onChange={(event) => setSelectedBillingMonth(event.target.value)}
+                aria-label="Choose a monthly calculation"
+              >
+                {bills.map((bill) => (
+                  <option value={bill.billingMonth} key={bill.billingMonth}>
+                    {formatMonth(bill.billingMonth)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        {selectedBill ? (
+          <>
+            <p className={styles.calculationCaption}>
+              {formatMonth(selectedBill.sourceMonth)} meal account · {formatMonth(selectedBill.billingMonth)} Monthly Basic Payment
+            </p>
+            <div className={styles.monthAmounts}>
+              <div>
+                <span><Utensils size={15} /> Meals deposited</span>
+                <strong>{formatMoney(selectedBill.mealDeposit)}</strong>
+                <small>During {formatMonth(selectedBill.sourceMonth)}</small>
+              </div>
+              <div>
+                <span><ArrowUpRight size={15} /> Monthly Basic paid</span>
+                <strong>{formatMoney(selectedBill.totalPaid)}</strong>
+                <small>Of {formatMoney(selectedBill.basicPayment)} total bill</small>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className={styles.calculationCaption}>No published monthly calculation is available yet.</p>
+            <div className={styles.monthAmounts}>
+              <div>
+                <span><Utensils size={15} /> Meals deposited this month</span>
+                <strong>{formatMoney(summary.currentMonthDeposited)}</strong>
+                <small>During {formatMonth(data.meta.currentMonth)}</small>
+              </div>
+              <div>
+                <span><ArrowUpRight size={15} /> Monthly Basic paid</span>
+                <strong>—</strong>
+                <small>Shown after the bill is published</small>
+              </div>
+            </div>
+          </>
+        )}
+        <div className={styles.heroBottom}>
+          <span><ArrowDownLeft size={15} /> {formatMoney(summary.totalDeposited)} all-time meal deposits</span>
+          <span><CircleDollarSign size={15} /> {formatMoney(selectedBill?.remaining ?? summary.outstandingBasicPayment)} {selectedBill ? "remaining on this bill" : "total bill due"}</span>
+        </div>
+      </motion.section>
+
+      <section className={styles.summaryGrid} aria-label="Balance summary">
+        <SummaryCard
+          icon={Wallet}
+          label="Deposited this month"
+          value={formatMoney(summary.currentMonthDeposited)}
+          note={`${summary.currentMonthDepositCount} deposits this month`}
+          reduceMotion={reduceMotion}
+          index={0}
+        />
+        <SummaryCard
+          icon={ReceiptText}
+          label="Monthly Basic Payment due"
+          value={formatMoney(summary.outstandingBasicPayment)}
+          note={`${summary.publishedBillCount} published bills`}
+          tone={summary.outstandingBasicPayment > 0 ? "warning" : "success"}
+          reduceMotion={reduceMotion}
+          index={1}
+        />
+        <SummaryCard
+          icon={ArrowUpRight}
+          label="Monthly bill payments"
+          value={formatMoney(summary.totalBasicPaymentPaid)}
+          note="Collected by your manager"
+          reduceMotion={reduceMotion}
+          index={2}
+        />
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.sectionHeading}>
+          <div>
+            <span className={styles.eyebrow}>MONTHLY ACCOUNT</span>
+            <h2>Monthly Basic Payment</h2>
+            <p>Published bills and payment progress</p>
+          </div>
+          <span className={styles.sectionIcon}><ReceiptText size={19} /></span>
+        </div>
+
+        {pendingBill && (
+          <motion.div
+            className={styles.pendingBill}
+            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+          >
+            <span className={styles.pendingIcon}><Clock3 size={18} /></span>
+            <div>
+              <strong>{formatMonth(pendingBill.month)} bill not published</strong>
+              <p>It will appear here after the manager publishes the completed calculation.</p>
+            </div>
+          </motion.div>
+        )}
+
+        {bills.length ? (
+          <div className={styles.billList}>
+            {bills.map((bill) => (
+              <BillCard
+                key={bill.billingMonth}
+                bill={bill}
+                expanded={expandedBill === bill.billingMonth}
+                onToggle={() => setExpandedBill(
+                  expandedBill === bill.billingMonth ? null : bill.billingMonth
+                )}
+                reduceMotion={reduceMotion}
+              />
+            ))}
+          </div>
+        ) : !pendingBill ? (
+          <div className={styles.emptyState}>
+            <ReceiptText size={22} />
+            <strong>No published monthly bills yet</strong>
+            <p>Published bills and any remaining amount will show up here.</p>
+          </div>
+        ) : null}
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.sectionHeading}>
+          <div>
+            <span className={styles.eyebrow}>MEAL FUND</span>
+            <h2>Deposit history</h2>
+            <p>Your 30 most recent meal deposits</p>
+          </div>
+          <span className={styles.sectionIcon}><CalendarDays size={19} /></span>
+        </div>
+
+        {deposits.length ? (
+          <div className={styles.depositList}>
+            {deposits.map((deposit, index) => (
+              <motion.article
+                className={styles.depositRow}
+                key={deposit.id}
+                initial={reduceMotion ? false : { opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.18, delay: reduceMotion ? 0 : Math.min(index * 0.025, 0.2) }}
+              >
+                <span className={styles.depositIcon}><ArrowDownLeft size={17} /></span>
+                <span className={styles.depositCopy}>
+                  <strong>Meal deposit</strong>
+                  <small>{formatDate(deposit.date)}</small>
+                </span>
+                <strong className={styles.depositAmount}>{formatMoney(deposit.amount)}</strong>
+              </motion.article>
+            ))}
+          </div>
+        ) : (
+          <div className={styles.emptyState}>
+            <Utensils size={22} />
+            <strong>No meal deposits recorded</strong>
+            <p>Once a deposit is recorded by the manager, it will appear here.</p>
+          </div>
+        )}
+        {deposits.length > 0 && (
+          <p className={styles.historyFootnote}>
+            Showing {deposits.length} of {summary.depositCount} deposits.
+          </p>
+        )}
+      </section>
+
+      <div className={styles.bottomSpace} />
+    </motion.main>
+  );
+}

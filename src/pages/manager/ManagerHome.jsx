@@ -7,6 +7,7 @@ import {
   CreditCard,
   FileCheck2,
   HandCoins,
+  ListChecks,
   ReceiptText,
   WalletCards,
   Utensils,
@@ -26,6 +27,8 @@ function ManagerHome({
   onOpenCreditPayments,
   onOpenNextMonthBilling,
   onOpenMonthlyBasicOverview,
+  onOpenMonthlyBasicPayments,
+  onOpenMonthlyRoadmap,
 }) {
   return (
     <motion.section
@@ -150,6 +153,30 @@ function ManagerHome({
           <span className={styles.optionCopy}>
             <strong>Monthly Basic Payment Preview</strong>
             <small>Review meal rates, rice balances, member additions, and publish the monthly overview.</small>
+          </span>
+          <ArrowRight size={19} className={styles.optionArrow} />
+        </button>
+        <button
+          className={`${styles.optionCard} ${styles.managerDashboardCard}`}
+          type="button"
+          onClick={onOpenMonthlyBasicPayments}
+        >
+          <span className={styles.optionIcon}><HandCoins size={21} /></span>
+          <span className={styles.optionCopy}>
+            <strong>Monthly Basic Payment Collection</strong>
+            <small>Track published bills, record member payments, and review outstanding amounts.</small>
+          </span>
+          <ArrowRight size={19} className={styles.optionArrow} />
+        </button>
+        <button
+          className={`${styles.optionCard} ${styles.managerDashboardCard}`}
+          type="button"
+          onClick={onOpenMonthlyRoadmap}
+        >
+          <span className={styles.optionIcon}><ListChecks size={21} /></span>
+          <span className={styles.optionCopy}>
+            <strong>Manager Monthly Roadmap</strong>
+            <small>Track your billing, publication, and collection tasks before retiring.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
         </button>

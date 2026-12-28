@@ -1,0 +1,166 @@
+.page {
+  width: min(940px, 94%);
+  margin: 0 auto 34px;
+  padding: 22px 0 30px;
+  color: var(--dash-text, #263b2c);
+}
+.header,
+.progressCard,
+.taskCard {
+  border: 1px solid var(--dash-border, #dce8df);
+  border-radius: 14px;
+  background: var(--dash-surface, #fff);
+  box-shadow: 0 6px 20px var(--dash-shadow, #25452e08);
+}
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px;
+  margin-bottom: 12px;
+}
+.header h1 {
+  margin: 0;
+  color: var(--dash-text, #263b2c);
+  font-size: clamp(22px, 3vw, 29px);
+  line-height: 1.2;
+}
+.header p {
+  margin: 5px 0 0;
+  color: var(--dash-text-muted, #7d8c82);
+  font-size: 11px;
+}
+.eyebrow {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--dash-primary, #32834e);
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 1.1px;
+}
+.backButton,
+.retirementBar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--dash-border, #dce8df);
+  border-radius: 9px;
+  background: var(--dash-surface, #fff);
+  color: var(--dash-primary-strong, #286e40);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.progressCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  margin-bottom: 12px;
+  background: var(--dash-status-warning-bg, #fff4de);
+  border-color: var(--dash-status-warning-border, #f0ddb2);
+}
+.progressCard.complete {
+  background: var(--dash-status-success-bg, #e7f5ec);
+  border-color: var(--dash-status-success-border, #cde7d7);
+}
+.progressIcon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 11px;
+  background: var(--dash-surface, #fff);
+  color: var(--dash-status-warning-text, #a15c00);
+}
+.complete .progressIcon { color: var(--dash-status-success-text, #1f7a45); }
+.progressCard strong { font-size: 12px; }
+.progressCard p { margin: 4px 0 0; color: var(--dash-text-soft, #66776c); font-size: 10px; }
+.taskList { display: grid; gap: 9px; }
+.taskCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+}
+.taskComplete { border-color: var(--dash-status-success-border, #cde7d7); }
+.taskStatus {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  flex: 0 0 37px;
+  border-radius: 10px;
+  background: var(--dash-surface-raised, #f8faf9);
+  color: var(--dash-text-muted, #7d8c82);
+}
+.taskComplete .taskStatus {
+  background: var(--dash-status-success-bg, #e7f5ec);
+  color: var(--dash-status-success-text, #1f7a45);
+}
+.taskCopy { flex: 1; min-width: 0; }
+.taskCopy strong { color: var(--dash-text, #263b2c); font-size: 12px; }
+.taskCopy p { margin: 4px 0 0; color: var(--dash-text-soft, #66776c); font-size: 10px; line-height: 1.45; }
+.taskCopy small { display: block; margin-top: 5px; color: var(--dash-text-muted, #7d8c82); font-size: 9px; }
+.taskBadge {
+  padding: 5px 8px;
+  border-radius: 99px;
+  background: var(--dash-status-warning-bg, #fff4de);
+  color: var(--dash-status-warning-text, #a15c00);
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.badgeComplete {
+  background: var(--dash-status-success-bg, #e7f5ec);
+  color: var(--dash-status-success-text, #1f7a45);
+}
+.retirementBar {
+  position: sticky;
+  bottom: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--dash-border, #dce8df);
+  border-radius: 11px;
+  background: var(--dash-surface, #fffffff2);
+  box-shadow: 0 5px 20px var(--dash-shadow, #25452e14);
+  backdrop-filter: blur(8px);
+}
+.retirementBar > div { display: flex; align-items: center; gap: 8px; color: var(--dash-text-muted, #7d8c82); font-size: 10px; }
+.retirementBar button {
+  border-color: var(--dash-status-error-text, #9c332b);
+  background: var(--dash-status-error-text, #9c332b);
+  color: #fff;
+  white-space: nowrap;
+}
+.retirementBar button:disabled { opacity: 0.5; cursor: not-allowed; }
+.error,
+.state {
+  margin: 10px 0;
+  padding: 11px 12px;
+  border: 1px solid var(--dash-status-error-border, #f1d5d1);
+  border-radius: 9px;
+  background: var(--dash-status-error-bg, #fff4f3);
+  color: var(--dash-status-error-text, #9c332b);
+  font-size: 10px;
+}
+.state { text-align: center; }
+@media (max-width: 620px) {
+  .page { width: min(100% - 20px, 540px); padding-top: 13px; }
+  .header { flex-direction: column-reverse; }
+  .taskCard { align-items: flex-start; gap: 8px; padding: 11px; }
+  .taskBadge { margin-left: auto; }
+  .retirementBar { align-items: flex-end; }
+  .retirementBar > div { max-width: 190px; }
+}
