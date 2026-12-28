@@ -2,7 +2,7 @@
 
 This repository is prepared for:
 
-- **Frontend:** GitHub Pages (project site at `/shimu-hostel/`)
+- **Frontend:** GitHub Pages (project site at `/home/`)
 - **Backend:** Render Node.js Web Service
 - **Database:** existing MongoDB Atlas
 
@@ -104,7 +104,7 @@ Workflow: `.github/workflows/deploy.yml`
 - Runs `npm ci` and `npm run build`.
 - Requires the repository variable `VITE_API_URL`.
 - Publishes `./dist` with `actions/upload-pages-artifact@v3` and `actions/deploy-pages@v4`.
-- Vite base is already `/shimu-hostel/` in `vite.config.js`.
+- Vite base is `/home/` in `vite.config.js` (matching the renamed `shimushattrabas/home` repository).
 
 ### Configure `VITE_API_URL`
 
@@ -125,7 +125,7 @@ After the first successful workflow run, GitHub displays the project-site URL. U
 
 ### Direct route refresh
 
-GitHub Pages is static hosting, so direct requests to `/shimu-hostel/login`, `/shimu-hostel/dashboard/...`, `/shimu-hostel/manager/...`, etc. would normally return 404.
+GitHub Pages is static hosting, so direct requests to `/home/login`, `/home/dashboard/...`, `/home/manager/...`, etc. would normally return 404.
 
 This repository now includes:
 
@@ -179,10 +179,10 @@ Set `NODE_ENV=production` on Render. Do not rely on demo accounts for the live s
 8. Confirm GitHub Pages source is **GitHub Actions**.
 9. Push to `main` when you are ready; the workflow builds and publishes the frontend.
 10. Test from an external browser:
-    - `/shimu-hostel/`
-    - `/shimu-hostel/login`
-    - `/shimu-hostel/dashboard` and subsections
-    - `/shimu-hostel/manager` and subsections
+    - `/home/`
+    - `/home/login`
+    - `/home/dashboard` and subsections
+    - `/home/manager` and subsections
     - backend `/api/health`
     - normal credential login with a real account
 11. Re-check CORS and API URL if any request fails.

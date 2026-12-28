@@ -46,7 +46,7 @@
         var hashIndex = route.indexOf("#");
         var hash = hashIndex >= 0 ? route.slice(hashIndex) : "";
         var pathAndSearch = hashIndex >= 0 ? route.slice(0, hashIndex) : route;
-        window.history.replaceState(null, "", "/shimu-hostel" + pathAndSearch + hash);
+        window.history.replaceState(null, "", "/home" + pathAndSearch + hash);
       })();
     </script>
     <script type="module" src="/src/main.jsx"></script>
