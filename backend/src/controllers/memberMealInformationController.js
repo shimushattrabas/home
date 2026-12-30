@@ -2,7 +2,10 @@ import { getMemberMealMarketInformation } from "../services/memberMealInformatio
 
 export const getMemberMealMarketInformationController = async (req, res) => {
   try {
-    const data = await getMemberMealMarketInformation({ account: req.account });
+    const data = await getMemberMealMarketInformation({
+      account: req.account,
+      month: req.query.month,
+    });
     return res.status(200).json(data);
   } catch (error) {
     console.error("Unable to load meal market information:", error.message);

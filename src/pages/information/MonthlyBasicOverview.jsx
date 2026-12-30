@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, ArrowRight, ReceiptText } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileDown, ReceiptText } from "lucide-react";
 
 import { apiRequest } from "../../api/client";
 import styles from "../../css/MonthlyBasicOverview.module.css";
@@ -64,6 +64,16 @@ function MonthlyPaymentDetails({ member, reduceMotion }) {
           </motion.article>
         ))}
       </section>
+      <table className={styles.printBreakdown}>
+        <tbody>
+          {amounts.map(([label, amount]) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              <td>{amount}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }
@@ -77,6 +87,7 @@ export default function PublishedMonthlyBasicOverview({ onBack }) {
   const [member, setMember] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const openPdfPrint = () => window.print();
 
   useEffect(() => {
     let active = true;
@@ -129,6 +140,15 @@ export default function PublishedMonthlyBasicOverview({ onBack }) {
 
   return (
     <section className={styles.page}>
+      {selectedMonth?.published && member && (
+        <header className={styles.printHeader}>
+          <strong>শিমু ছাত্রাবাস</strong>
+          <h1>Monthly Basic Payment</h1>
+          <span>
+            {formatMonth(selectedMonth.month)} · {member.nameSnapshot} · Block {member.block} · Room {member.roomSnapshot}
+          </span>
+        </header>
+      )}
       <motion.header
         className={styles.header}
         initial={reduceMotion ? false : { opacity: 0, y: 8 }}
@@ -144,15 +164,28 @@ export default function PublishedMonthlyBasicOverview({ onBack }) {
               : "Choose a month to view its published payment record."}
           </p>
         </div>
-        <motion.button
-          type="button"
-          className={styles.backButton}
-          onClick={selectedMonth ? () => setSelectedMonth(null) : onBack}
-          whileHover={reduceMotion ? undefined : { y: -1 }}
-          whileTap={reduceMotion ? undefined : { scale: 0.98 }}
-        >
-          <ArrowLeft size={16} /> {selectedMonth ? "All months" : "Information"}
-        </motion.button>
+        <div className={styles.headerActions}>
+          {selectedMonth?.published && member && (
+            <motion.button
+              type="button"
+              className={styles.backButton}
+              onClick={openPdfPrint}
+              whileHover={reduceMotion ? undefined : { y: -1 }}
+              whileTap={reduceMotion ? undefined : { scale: 0.98 }}
+            >
+              <FileDown size={16} /> Export PDF
+            </motion.button>
+          )}
+          <motion.button
+            type="button"
+            className={styles.backButton}
+            onClick={selectedMonth ? () => setSelectedMonth(null) : onBack}
+            whileHover={reduceMotion ? undefined : { y: -1 }}
+            whileTap={reduceMotion ? undefined : { scale: 0.98 }}
+          >
+            <ArrowLeft size={16} /> {selectedMonth ? "All months" : "Information"}
+          </motion.button>
+        </div>
       </motion.header>
 
       <AnimatePresence mode="wait" initial={false}>

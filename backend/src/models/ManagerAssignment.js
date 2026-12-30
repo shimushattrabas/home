@@ -17,6 +17,53 @@ const managerAssignmentSchema = new mongoose.Schema(
       enum: ["A", "B"],
       required: true,
     },
+    endMonth: {
+      type: String,
+      match: /^\d{4}-(0[1-9]|1[0-2])$/,
+      default: null,
+    },
+    managerType: {
+      type: String,
+      enum: ["main", "sub"],
+      required: true,
+      default: "main",
+    },
+    managerTypeByMonth: {
+      type: [{
+        _id: false,
+        month: {
+          type: String,
+          required: true,
+          match: /^\d{4}-(0[1-9]|1[0-2])$/,
+        },
+        managerType: {
+          type: String,
+          enum: ["main", "sub"],
+          required: true,
+        },
+      }],
+      default: [],
+    },
+    closedMonths: {
+      type: [{
+        _id: false,
+        month: {
+          type: String,
+          required: true,
+          match: /^\d{4}-(0[1-9]|1[0-2])$/,
+        },
+        closedAt: {
+          type: Date,
+          required: true,
+        },
+        closedBy: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Account",
+          required: true,
+        },
+      }],
+      default: [],
+    },
     activatedAt: {
       type: Date,
       default: null,

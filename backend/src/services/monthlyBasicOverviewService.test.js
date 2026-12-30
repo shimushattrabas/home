@@ -94,6 +94,10 @@ test("uses total member counted meals for the monthly meal rate", async () => {
   assert.equal(result.members[0].countedMealCount, 5);
   assert.equal(result.members[1].mealCount, 8);
   assert.equal(result.members[1].countedMealCount, 8);
+  assert.equal(result.members[0].minimumMealPayment, 384.6);
+  assert.equal(result.members[1].minimumMealPayment, 615.36);
+  assert.equal(result.members[0].basicPayment, 1384.6);
+  assert.equal(result.members[1].basicPayment, 1615.36);
 });
 
 test("lists published payment months and adds next month from the 25th", async () => {

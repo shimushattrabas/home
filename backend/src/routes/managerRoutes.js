@@ -47,9 +47,11 @@ import {
 } from "../controllers/managerRiceController.js";
 import {
   getManagerMember,
+  getManagerMemberMealSettings,
   getManagerMemberUpcomingMealRequests,
   getManagerMembers,
   updateManagerMemberMealPause,
+  updateManagerMemberMealSettings,
   updateManagerMemberMealRequest,
 } from "../controllers/managerMemberMealController.js";
 import {
@@ -97,6 +99,9 @@ router.route("/manager-roadmap")
   .get(authMiddleware, getManagerMonthlyRoadmapController)
   .post(authMiddleware, retireManagerForMonthController);
 router.get("/members/:memberId", authMiddleware, getManagerMember);
+router.route("/members/:memberId/meal-settings")
+  .get(authMiddleware, getManagerMemberMealSettings)
+  .put(authMiddleware, updateManagerMemberMealSettings);
 router.get("/members/:memberId/meal-requests/upcoming", authMiddleware, getManagerMemberUpcomingMealRequests);
 router.put("/members/:memberId/meal-requests", authMiddleware, updateManagerMemberMealRequest);
 router.put("/members/:memberId/meal-pause", authMiddleware, updateManagerMemberMealPause);

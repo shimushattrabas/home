@@ -61,6 +61,32 @@
   line-height: 1.5;
 }
 
+.monthSelector {
+  margin: 0 0 12px;
+  padding: 11px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--dash-surface, #fff);
+  border: 1px solid var(--dash-border, #e5eee7);
+  border-radius: 12px;
+  color: var(--dash-text-soft, #63846d);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.monthSelector select {
+  min-width: 180px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--dash-field-border, #cbd6cf);
+  border-radius: 9px;
+  background: var(--dash-field-bg, #fff);
+  color: var(--dash-field-text, #24352c);
+  font: inherit;
+}
+
 .content {
   display: flex;
   flex-direction: column;

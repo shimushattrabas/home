@@ -24,6 +24,7 @@ import {
   getManagerManagement,
   addManagerAssignment,
   replaceManagerAssignmentController,
+  updateManagerTypeController,
 } from "../controllers/adminController.js";
 
 const router = express.Router();
@@ -98,6 +99,12 @@ router.put(
   authMiddleware,
   adminMiddleware,
   replaceManagerAssignmentController
+);
+router.patch(
+  "/manager-assignments/:assignmentId/type",
+  authMiddleware,
+  adminMiddleware,
+  updateManagerTypeController
 );
 
 // Promote an existing Member to Admin

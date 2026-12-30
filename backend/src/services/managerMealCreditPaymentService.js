@@ -78,23 +78,36 @@ const getCreditPurchases = async ({
   isDemo,
   ExpenseModel,
   MarketModel,
+  month,
   session,
 }) => {
-  let expenseQuery = ExpenseModel.find({ isDemo }).select("category creditAmount");
-  let marketQuery = MarketModel.find({ isDemo }).select("items");
+  let expenseQuery = ExpenseModel.find({ isDemo }).select("category creditAmount date");
+  let marketQuery = MarketModel.find({ isDemo }).select("items date");
   if (session) {
     expenseQuery = expenseQuery.session(session);
     marketQuery = marketQuery.session(session);
   }
   const [expenses, markets] = await Promise.all([expenseQuery.lean(), marketQuery.lean()]);
   const purchases = Object.fromEntries(MEAL_EXPENSE_CATEGORIES.map((category) => [category, 0]));
-  for (const expense of expenses) {
+  const filteredExpenses = month
+    ? expenses.filter((expense) => (
+        typeof expense.date !== "string" ||
+        expense.date.startsWith(`${month}-`)
+      ))
+    : expenses;
+  const filteredMarkets = month
+    ? markets.filter((market) => (
+        typeof market.date !== "string" ||
+        market.date.startsWith(`${month}-`)
+      ))
+    : markets;
+  for (const expense of filteredExpenses) {
     if (!Object.hasOwn(purchases, expense.category)) {
       throw paymentError("A stored meal expense category is invalid.", 500);
     }
     purchases[expense.category] += toMinorUnits(expense.creditAmount);
   }
-  for (const market of markets) {
+  for (const market of filteredMarkets) {
     for (const item of market.items) {
       if (!Object.hasOwn(purchases, item.category)) {
         throw paymentError("A stored market expense category is invalid.", 500);
@@ -105,12 +118,18 @@ const getCreditPurchases = async ({
   return { purchases, markets };
 };
 
-const getPayments = async ({ isDemo, PaymentModel, session }) => {
+const getPayments = async ({ isDemo, PaymentModel, month, session }) => {
   let query = PaymentModel.find({ isDemo })
     .select("_id category date amount market createdBy idempotencyKey createdAt")
     .sort({ date: 1, createdAt: 1, _id: 1 });
   if (session) query = query.session(session);
-  return query.lean();
+  const payments = await query.lean();
+  return month
+    ? payments.filter((payment) => (
+        typeof payment.date !== "string" ||
+        payment.date.startsWith(`${month}-`)
+      ))
+    : payments;
 };
 
 const summarizeCredit = ({ purchases, payments }) => {
@@ -169,13 +188,14 @@ const summarizeCredit = ({ purchases, payments }) => {
 
 export const getMealCreditPaymentSummary = async ({
   isDemo,
+  month,
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
   PaymentModel = MealCreditPayment,
 }) => {
   const [{ purchases }, payments] = await Promise.all([
-    getCreditPurchases({ isDemo, ExpenseModel, MarketModel }),
-    getPayments({ isDemo, PaymentModel }),
+    getCreditPurchases({ isDemo, ExpenseModel, MarketModel, month }),
+    getPayments({ isDemo, PaymentModel, month }),
   ]);
   return summarizeCredit({ purchases, payments });
 };
@@ -367,12 +387,19 @@ export const getManagerMealCreditPaymentHistory = async ({
 export const getMealCreditPaymentOutflow = async ({
   isDemo,
   PaymentModel = MealCreditPayment,
+  month,
   session,
 }) => {
-  let query = PaymentModel.find({ isDemo: Boolean(isDemo) }).select("amount");
+  let query = PaymentModel.find({ isDemo: Boolean(isDemo) }).select("amount date");
   if (session) query = query.session(session);
   const payments = await query.lean();
-  return fromMinorUnits(payments.reduce(
+  const filteredPayments = month
+    ? payments.filter((payment) => (
+        typeof payment.date !== "string" ||
+        payment.date.startsWith(`${month}-`)
+      ))
+    : payments;
+  return fromMinorUnits(filteredPayments.reduce(
     (total, payment) => total + toMinorUnits(payment.amount, "payment amount"),
     0
   ));

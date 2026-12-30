@@ -31,9 +31,13 @@ const createModels = ({ allPaymentsCollected = true, completeBilling = true } = 
       _id: ASSIGNMENT_ID,
       account: ACCOUNT_ID,
       startMonth: "2026-12",
+      endMonth: null,
       block: "A",
+      managerType: "main",
+      managerTypeByMonth: [],
       activatedAt: new Date("2026-12-01T00:00:00.000Z"),
       settledAt: null,
+      closedMonths: [],
     },
     report: {
       _id: REPORT_ID,
@@ -75,7 +79,8 @@ const createModels = ({ allPaymentsCollected = true, completeBilling = true } = 
       if (filter._id !== ASSIGNMENT_ID || state.assignment?.settledAt != null) {
         return { matchedCount: 0 };
       }
-      Object.assign(state.assignment, update.$set);
+      if (update.$set) Object.assign(state.assignment, update.$set);
+      if (update.$push?.closedMonths) state.assignment.closedMonths.push(update.$push.closedMonths);
       return { matchedCount: 1 };
     },
   };
@@ -120,6 +125,14 @@ const createModels = ({ allPaymentsCollected = true, completeBilling = true } = 
       ));
     },
   };
+  const emptyListModel = {
+    find() {
+      return {
+        select() { return this; },
+        async lean() { return []; },
+      };
+    },
+  };
   const startSession = async () => ({
     async withTransaction(callback) { await callback(); },
     async endSession() {},
@@ -133,6 +146,8 @@ const createModels = ({ allPaymentsCollected = true, completeBilling = true } = 
     UserModel,
     BillingModel,
     CollectionModel,
+    MealCheckInModel: emptyListModel,
+    RiceContributionModel: emptyListModel,
     startSession,
   };
 };
@@ -152,6 +167,8 @@ const modelsAsParams = (models) => ({
   UserModel: models.UserModel,
   BillingModel: models.BillingModel,
   CollectionModel: models.CollectionModel,
+  MealCheckInModel: models.MealCheckInModel,
+  RiceContributionModel: models.RiceContributionModel,
   startSession: models.startSession,
 });
 
@@ -176,6 +193,70 @@ test("roadmap completes only when next billing, publication and all collections 
   assert.equal(incomplete.tasks[2].completed, false);
   assert.equal(incomplete.tasks[2].outstanding, 80);
   assert.equal(incomplete.canRetire, false);
+});
+
+test("roadmap includes a task list for every consecutive assigned month", async () => {
+  const models = createModels();
+  models.state.assignment.endMonth = "2027-01";
+  const result = await getManagerMonthlyRoadmap({
+    account: manager(),
+    now: NOW,
+    ...modelsAsParams(models),
+  });
+
+  assert.deepEqual(result.availableMonths, ["2026-12", "2027-01"]);
+  assert.deepEqual(
+    result.monthlyRoadmaps.map((month) => month.managerMonth),
+    ["2026-12", "2027-01"]
+  );
+  assert.equal(result.monthlyRoadmaps[0].tasks.length, 3);
+  assert.equal(result.monthlyRoadmaps[1].tasks.length, 3);
+});
+
+test("roadmap tasks and manager type follow each assigned month's Main/Sub role", async () => {
+  const models = createModels();
+  models.state.assignment.endMonth = "2027-01";
+  models.state.assignment.managerTypeByMonth = [
+    { month: "2026-12", managerType: "main" },
+    { month: "2027-01", managerType: "sub" },
+  ];
+  const result = await getManagerMonthlyRoadmap({
+    account: manager(),
+    now: NOW,
+    ...modelsAsParams(models),
+  });
+
+  assert.equal(result.monthlyRoadmaps[0].managerType, "main");
+  assert.equal(result.monthlyRoadmaps[1].managerType, "sub");
+  assert.equal(result.monthlyRoadmaps[0].tasks[0].id, "next-month-billing");
+  assert.equal(result.monthlyRoadmaps[1].tasks[0].id, "manage-meals");
+});
+
+test("closing an intermediate month locks it without ending the manager assignment", async () => {
+  const models = createModels();
+  models.state.assignment.endMonth = "2027-01";
+  const result = await retireManagerForMonth({
+    account: manager(),
+    now: NOW,
+    managerMonth: "2026-12",
+    ...modelsAsParams(models),
+  });
+
+  assert.equal(result.monthClosed, true);
+  assert.equal(result.assignmentEnded, false);
+  assert.equal(models.state.report.lockedAt, NOW);
+  assert.deepEqual(models.state.assignment.closedMonths.map(({ month }) => month), ["2026-12"]);
+  assert.equal(models.state.assignment.settledAt, null);
+  assert.equal(models.state.account.role, "manager");
+
+  const closedRoadmap = await getManagerMonthlyRoadmap({
+    account: manager(),
+    now: NOW,
+    managerMonth: "2026-12",
+    ...modelsAsParams(models),
+  });
+  assert.equal(closedRoadmap.monthClosed, true);
+  assert.equal(closedRoadmap.canRetire, false);
 });
 
 test("retirement atomically locks the bill, settles assignment and removes manager role", async () => {

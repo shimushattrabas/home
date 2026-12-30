@@ -18,7 +18,18 @@ import { getRiceManagementText } from "../../i18n/riceManagement.js";
 
 const riceText = getRiceManagementText();
 
+const formatManagerMonth = (month) => {
+  if (!month) return "";
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1, 1))
+    .toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+};
+
 function ManagerHome({
+  isSubManager = false,
+  managerMonths = [],
+  selectedManagerMonth = "",
+  onManagerMonthChange,
   onOpenMealManagement,
   onOpenCheckIns,
   onOpenMealBalance,
@@ -48,6 +59,20 @@ function ManagerHome({
           </div>
         </div>
       </header>
+
+      {managerMonths.length > 1 && (
+        <label className={styles.monthPicker} style={{ display: "grid", gap: 6, marginBottom: 14 }}>
+          <span>Manager month</span>
+          <select
+            value={selectedManagerMonth || managerMonths[0]}
+            onChange={(event) => onManagerMonthChange?.(event.target.value)}
+          >
+            {managerMonths.map((month) => (
+              <option key={month} value={month}>{formatManagerMonth(month)}</option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <div className={styles.optionList}>
         <button
@@ -86,7 +111,7 @@ function ManagerHome({
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
         </button>
-        <button
+        {!isSubManager && <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"
           onClick={onOpenMealBalance}
@@ -97,8 +122,8 @@ function ManagerHome({
             <small>Review member deposits and manage meal funds.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
-        </button>
-        <button
+        </button>}
+        {!isSubManager && <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"
           onClick={onOpenMealExpenses}
@@ -109,8 +134,8 @@ function ManagerHome({
             <small>Record market purchases, outstanding credit, and current meal funds.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
-        </button>
-        <button
+        </button>}
+        {!isSubManager && <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"
           onClick={onOpenCreditPayments}
@@ -126,8 +151,8 @@ function ManagerHome({
             <small>Record payments and review outstanding market credit.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
-        </button>
-        <button
+        </button>}
+        {!isSubManager && <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"
           onClick={onOpenNextMonthBilling}
@@ -143,8 +168,8 @@ function ManagerHome({
             <small>Prepare and save upcoming member-wise WiFi, electricity, gas, and Khala charges.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
-        </button>
-        <button
+        </button>}
+        {!isSubManager && <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"
           onClick={onOpenMonthlyBasicOverview}
@@ -155,8 +180,8 @@ function ManagerHome({
             <small>Review meal rates, rice balances, member additions, and publish the monthly overview.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
-        </button>
-        <button
+        </button>}
+        {!isSubManager && <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"
           onClick={onOpenMonthlyBasicPayments}
@@ -167,7 +192,7 @@ function ManagerHome({
             <small>Track published bills, record member payments, and review outstanding amounts.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
-        </button>
+        </button>}
         <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"
@@ -175,8 +200,8 @@ function ManagerHome({
         >
           <span className={styles.optionIcon}><ListChecks size={21} /></span>
           <span className={styles.optionCopy}>
-            <strong>Manager Monthly Roadmap</strong>
-            <small>Track your billing, publication, and collection tasks before retiring.</small>
+            <strong>Manager Roadmap</strong>
+            <small>Track each assigned month's tasks and close its account when complete.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
         </button>

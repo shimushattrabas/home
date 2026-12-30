@@ -20,6 +20,9 @@ const overviewError = (message, statusCode = 400) => {
 };
 
 const ensureManagerAccess = (account) => {
+  if ((account?.managerType || "main") === "sub") {
+    throw overviewError("Main manager access required.", 403);
+  }
   if (!hasManagerAccess(account) && !(account?.role === "admin")) {
     throw overviewError("Manager responsibility required.", 403);
   }
@@ -184,7 +187,7 @@ const calculateMonthlyBasicOverview = async ({
       rentMinor +
       additionalMinor +
       minimumMealPaymentMinor -
-      mealBalanceMinor;
+      mealDepositMinor;
 
     return {
       member: member._id,

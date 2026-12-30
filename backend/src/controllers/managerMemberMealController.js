@@ -1,5 +1,7 @@
 import {
+  getMealSettings,
   getUpcomingMealRequests,
+  saveMealSettings,
   updateDailyMealRequest,
   saveMealPause,
 } from "../services/mealRequestService.js";
@@ -51,6 +53,30 @@ export const getManagerMemberUpcomingMealRequests = async (req, res) => {
     return res.status(200).json({ success: true, ...result });
   } catch (error) {
     return respondWithError(res, error, "Unable to load member meal requests");
+  }
+};
+
+export const getManagerMemberMealSettings = async (req, res) => {
+  try {
+    const account = await getTargetAccount(req);
+    const settings = await getMealSettings({ account });
+    return res.status(200).json({ success: true, ...settings });
+  } catch (error) {
+    return respondWithError(res, error, "Unable to load member meal setup");
+  }
+};
+
+export const updateManagerMemberMealSettings = async (req, res) => {
+  try {
+    const account = await getTargetAccount(req);
+    const settings = await saveMealSettings({
+      account,
+      weeklyMeals: req.body?.weeklyMeals,
+      weeklyRice: req.body?.weeklyRice,
+    });
+    return res.status(200).json({ success: true, ...settings });
+  } catch (error) {
+    return respondWithError(res, error, "Unable to save member meal setup");
   }
 };
 

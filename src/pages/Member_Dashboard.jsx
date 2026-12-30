@@ -141,6 +141,7 @@ function Dashboard({
   const reduceMotion = useReducedMotion();
   const isManager = mode === "manager";
   const isAdmin = mode === "admin";
+  const isSubManager = isManager && authAccount?.managerType === "sub";
   const navigation = isAdmin
     ? getAdminNavigation(hasManagerResponsibilities)
     : isManager
@@ -337,6 +338,15 @@ function Dashboard({
   }, [sessionKey]);
 
   useEffect(() => {
+    if (isSubManager) {
+      document.documentElement.setAttribute("data-manager-type", "sub");
+    } else {
+      document.documentElement.removeAttribute("data-manager-type");
+    }
+    return () => document.documentElement.removeAttribute("data-manager-type");
+  }, [isSubManager]);
+
+  useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
 
@@ -436,6 +446,12 @@ function Dashboard({
   const isMonthlyBasicOverviewAction = managerAction === "monthly-basic-overview";
   const isMonthlyBasicPaymentCollectionAction = managerAction === "monthly-basic-payments";
   const isManagerMonthlyRoadmapAction = managerAction === "monthly-roadmap";
+  const managerSelectedMonth = params.get("month") || "";
+  const withManagerMonth = (path) => (
+    isManager && managerSelectedMonth
+      ? `${path}?month=${encodeURIComponent(managerSelectedMonth)}`
+      : path
+  );
   const adminAction = activeTab === "admin"
     ? (requestedSection === "admin" ? (action || "menu") : "menu")
     : undefined;
@@ -660,6 +676,7 @@ function Dashboard({
               key={pageKey}
               apiBase={apiBase}
               preparedBy={profile?.name}
+              managerMonth={managerSelectedMonth}
               onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isManagerRiceAction ? (
@@ -704,16 +721,20 @@ function Dashboard({
             managerAction === "menu" ? (
               <ManagerHome
                 key={pageKey}
-                onOpenMealManagement={() => navigateTo(`${basePath}/manager/meal-management`)}
-                onOpenCheckIns={() => navigateTo(`${basePath}/manager/check-ins`)}
-                onOpenMealBalance={() => navigateTo(`${basePath}/manager/meal-balance`)}
-                onOpenRiceManagement={() => navigateTo(`${basePath}/manager/rice-management`)}
-                onOpenMealExpenses={() => navigateTo(`${basePath}/manager/meal-expenses`)}
-                onOpenCreditPayments={() => navigateTo(`${basePath}/manager/credit-payments`)}
-                onOpenNextMonthBilling={() => navigateTo(`${basePath}/manager/next-month-billing`)}
-                onOpenMonthlyBasicOverview={() => navigateTo(`${basePath}/manager/monthly-basic-overview`)}
-                onOpenMonthlyBasicPayments={() => navigateTo(`${basePath}/manager/monthly-basic-payments`)}
-                onOpenMonthlyRoadmap={() => navigateTo(`${basePath}/manager/monthly-roadmap`)}
+                isSubManager={isSubManager}
+                managerMonths={authAccount?.managerMonths || []}
+                selectedManagerMonth={managerSelectedMonth}
+                onManagerMonthChange={(month) => navigateTo(`${basePath}/manager/menu?month=${encodeURIComponent(month)}`)}
+                onOpenMealManagement={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-management`))}
+                onOpenCheckIns={() => navigateTo(withManagerMonth(`${basePath}/manager/check-ins`))}
+                onOpenMealBalance={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-balance`))}
+                onOpenRiceManagement={() => navigateTo(withManagerMonth(`${basePath}/manager/rice-management`))}
+                onOpenMealExpenses={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-expenses`))}
+                onOpenCreditPayments={() => navigateTo(withManagerMonth(`${basePath}/manager/credit-payments`))}
+                onOpenNextMonthBilling={() => navigateTo(withManagerMonth(`${basePath}/manager/next-month-billing`))}
+                onOpenMonthlyBasicOverview={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-basic-overview`))}
+                onOpenMonthlyBasicPayments={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-basic-payments`))}
+                onOpenMonthlyRoadmap={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-roadmap`))}
               />
             ) : managerAction === "check-ins" ? (
               <ManagerCheckIns

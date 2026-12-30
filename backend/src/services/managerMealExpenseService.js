@@ -192,6 +192,7 @@ export const getManagerMealExpenseTotals = async ({
 
 export const getMealExpenseDashboardData = async ({
   isDemo: demoMode,
+  month,
   UserModel = User,
   DepositModel = DepositRecord,
   ExpenseModel = MealExpense,
@@ -207,7 +208,7 @@ export const getMealExpenseDashboardData = async ({
   const memberIds = members.map(({ _id }) => _id);
   const deposits = memberIds.length
     ? await DepositModel.find({ user: { $in: memberIds }, isDemo })
-      .select("amount")
+      .select("amount date")
       .lean()
     : [];
   const [expenses, markets] = await Promise.all([
@@ -220,17 +221,67 @@ export const getMealExpenseDashboardData = async ({
       .sort({ date: -1, createdAt: -1, _id: -1 })
       .lean(),
   ]);
-  const totals = sumExpenses(expenses, markets);
-  const totalDepositedMinor = deposits.reduce(
+  const payments = await PaymentModel.find({ isDemo })
+    .select("date")
+    .lean();
+  const availableMonths = new Set();
+  for (const deposit of deposits) {
+    if (typeof deposit.date === "string" && /^\d{4}-\d{2}/.test(deposit.date)) {
+      availableMonths.add(deposit.date.slice(0, 7));
+    }
+  }
+  for (const expense of expenses) {
+    if (typeof expense.date === "string" && /^\d{4}-\d{2}/.test(expense.date)) {
+      availableMonths.add(expense.date.slice(0, 7));
+    }
+  }
+  for (const market of markets) {
+    if (typeof market.date === "string" && /^\d{4}-\d{2}/.test(market.date)) {
+      availableMonths.add(market.date.slice(0, 7));
+    }
+  }
+  for (const payment of payments) {
+    if (typeof payment.date === "string" && /^\d{4}-\d{2}/.test(payment.date)) {
+      availableMonths.add(payment.date.slice(0, 7));
+    }
+  }
+  const sortedAvailableMonths = [...availableMonths].sort((left, right) => right.localeCompare(left));
+  const requestedMonth = typeof month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
+    ? month
+    : null;
+  const selectedMonth = requestedMonth && sortedAvailableMonths.includes(requestedMonth)
+    ? requestedMonth
+    : sortedAvailableMonths[0] || null;
+  const filteredDeposits = selectedMonth
+    ? deposits.filter((deposit) => (
+        typeof deposit.date !== "string" ||
+        deposit.date.startsWith(`${selectedMonth}-`)
+      ))
+    : deposits;
+  const filteredExpenses = selectedMonth
+    ? expenses.filter((expense) => (
+        typeof expense.date !== "string" ||
+        expense.date.startsWith(`${selectedMonth}-`)
+      ))
+    : expenses;
+  const filteredMarkets = selectedMonth
+    ? markets.filter((market) => (
+        typeof market.date !== "string" ||
+        market.date.startsWith(`${selectedMonth}-`)
+      ))
+    : markets;
+  const totals = sumExpenses(filteredExpenses, filteredMarkets);
+  const totalDepositedMinor = filteredDeposits.reduce(
     (total, deposit) => total + toMinorUnits(deposit.amount, "deposit"),
     0
   );
   const creditPaymentsMinor = toMinorUnits(await getMealCreditPaymentOutflow({
     isDemo,
     PaymentModel,
+    month: selectedMonth,
   }));
   const marketsByDate = new Map();
-  for (const expense of expenses) {
+  for (const expense of filteredExpenses) {
     const market = marketsByDate.get(expense.date) || {
       id: `legacy-${expense.date}`,
       date: expense.date,
@@ -247,7 +298,7 @@ export const getMealExpenseDashboardData = async ({
     marketsByDate.set(expense.date, market);
   }
   const marketEntries = [
-    ...markets.map((market) => ({
+    ...filteredMarkets.map((market) => ({
       id: String(market._id),
       date: market.date,
       title: market.title || "",
@@ -309,7 +360,9 @@ export const getMealExpenseDashboardData = async ({
     },
     categories: totals.categories,
     markets: marketEntries,
-    legacyExpenseCount: expenses.length,
+    legacyExpenseCount: filteredExpenses.length,
+    selectedMonth,
+    availableMonths: sortedAvailableMonths,
   };
 };
 

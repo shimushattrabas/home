@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, ArrowRight, RefreshCw, UsersRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, RefreshCw, UsersRound, Utensils, Wheat } from "lucide-react";
 
 import { apiRequest } from "../../api/client";
 import { AdminMemberProfileHeader } from "../../components/profile/AdminMemberProfileDetails";
@@ -10,6 +10,7 @@ import { MEAL_PAGES } from "../meals/mealPagesConfig";
 import TurnMealOn from "../meals/TurnMealOn";
 import TurnMealOff from "../meals/TurnMealOff";
 import ChangeMealRequest from "../meals/ChangeMealRequest";
+import WeeklySetupPage from "../settings/WeeklySetupPage";
 import styles from "../../css/ManagerMemberMealStatus.module.css";
 
 const resolveImageUrl = (value) => {
@@ -149,11 +150,26 @@ function AllMemberMealStatus({ apiBase = "/api/manager", onBack }) {
     };
     return { ...action, description: descriptions[id] };
   });
+  const setupActivityCards = [
+    {
+      id: "daily-meal",
+      title: "Daily Meal Setup",
+      description: `View or update ${memberName}'s recurring meal preferences for each weekday.`,
+      Icon: Utensils,
+    },
+    {
+      id: "daily-rice",
+      title: "Daily Rice Setup",
+      description: `View or update ${memberName}'s usual rice quantity for each weekday.`,
+      Icon: Wheat,
+    },
+  ];
   const SelectedMealAction = {
     on: TurnMealOn,
     off: TurnMealOff,
     change: ChangeMealRequest,
   }[selectedAction];
+  const isDailySetupAction = selectedAction === "daily-meal" || selectedAction === "daily-rice";
   const pageKey = selected && selectedAction && profile
     ? `action-${selected.memberKey}-${selectedAction}`
     : selected
@@ -171,21 +187,32 @@ function AllMemberMealStatus({ apiBase = "/api/manager", onBack }) {
           exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 20 }}
           transition={{ duration: reduceMotion ? 0.12 : 0.24, ease: "easeOut" }}
         >
-        {selected && selectedAction && profile && SelectedMealAction ? (
-          <>
-            <button className={styles.backButton} type="button" onClick={() => setSelectedAction(null)}>
-              <ArrowLeft size={16} />
-              Meal Activities
-            </button>
-            <section className={styles.selectedAction} aria-label={`${actionConfigs[selectedAction].title} for ${memberName}`}>
-              <SelectedMealAction
-                apiBase={memberMealApiBase}
-                config={actionConfigs[selectedAction]}
-                enabled={canManageSelected}
-                showBack={false}
-              />
-            </section>
-          </>
+        {selected && selectedAction && profile && (SelectedMealAction || isDailySetupAction) ? (
+          isDailySetupAction ? (
+            <WeeklySetupPage
+              mode={selectedAction === "daily-meal" ? "meal" : "rice"}
+              onBack={() => setSelectedAction(null)}
+              settingsApiBase={`${memberMealApiBase}/meal-settings`}
+              memberName={memberName}
+              backLabel="Back to Meal Activities"
+              enabled={canManageSelected}
+            />
+          ) : (
+            <>
+              <button className={styles.backButton} type="button" onClick={() => setSelectedAction(null)}>
+                <ArrowLeft size={16} />
+                Meal Activities
+              </button>
+              <section className={styles.selectedAction} aria-label={`${actionConfigs[selectedAction].title} for ${memberName}`}>
+                <SelectedMealAction
+                  apiBase={memberMealApiBase}
+                  config={actionConfigs[selectedAction]}
+                  enabled={canManageSelected}
+                  showBack={false}
+                />
+              </section>
+            </>
+          )
         ) : !selected ? (
           <div>
           <header className={styles.header}>
@@ -262,7 +289,7 @@ function AllMemberMealStatus({ apiBase = "/api/manager", onBack }) {
             <div className={styles.profileActivitiesContent}>
               <AdminMemberProfileHeader member={profile} />
               <MealNavigationCards
-                actions={mealActivityCards}
+                actions={[...mealActivityCards, ...setupActivityCards]}
                 onNavigate={setSelectedAction}
                 className={styles.mealActivityGrid}
               />

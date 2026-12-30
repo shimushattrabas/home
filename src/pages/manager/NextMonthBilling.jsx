@@ -93,9 +93,13 @@ const recordStamp = (records) => JSON.stringify(records.map((record) => ({
   notes: record.notes,
 })));
 
-function NextMonthBilling({ apiBase = "/api/manager", onBack, preparedBy }) {
+function NextMonthBilling({ apiBase = "/api/manager", onBack, preparedBy, managerMonth }) {
   const reduceMotion = useReducedMotion();
-  const [billingMonth] = useState(getNextMonthKey);
+  const [billingMonth] = useState(() => {
+    if (!managerMonth) return getNextMonthKey();
+    const [year, monthNumber] = managerMonth.split("-").map(Number);
+    return new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 7);
+  });
   const [records, setRecords] = useState([]);
   const [authorizedBlocks, setAuthorizedBlocks] = useState([]);
   const [currentPreparedBy, setCurrentPreparedBy] = useState("");
@@ -121,7 +125,7 @@ function NextMonthBilling({ apiBase = "/api/manager", onBack, preparedBy }) {
     setValidationError("");
     try {
       const result = await apiRequest(
-        `${apiBase}/next-month-billing?month=${encodeURIComponent(billingMonth)}`
+        `${apiBase}/next-month-billing?month=${encodeURIComponent(billingMonth)}&managerMonth=${encodeURIComponent(managerMonth || "")}`
       );
       const nextRecords = (result.members || []).map((member) => ({
         ...member,
@@ -195,6 +199,7 @@ function NextMonthBilling({ apiBase = "/api/manager", onBack, preparedBy }) {
         method: "PUT",
         body: {
           billingMonth,
+          managerMonth,
           records: nextRecords.map((record) => ({
             memberId: record.id,
             wifiAmount: Number(record.wifiAmount || 0),

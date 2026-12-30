@@ -14,6 +14,7 @@ import {
   createManagerAssignment,
   getManagerManagementData,
   replaceManagerAssignment,
+  updateManagerType,
 } from "../services/managerAssignmentService.js";
 
 // Promote an existing Member to Admin
@@ -417,7 +418,10 @@ export const addManagerAssignment = async (req, res) => {
     const result = await createManagerAssignment({
       accountId: req.body?.accountId,
       startMonth: req.body?.startMonth,
+      endMonth: req.body?.endMonth,
       block: req.body?.block,
+      managerType: req.body?.managerType,
+      endMonth: req.body?.endMonth,
       actor: req.account,
     });
     return res.status(201).json(result);
@@ -436,6 +440,7 @@ export const replaceManagerAssignmentController = async (req, res) => {
     const result = await replaceManagerAssignment({
       assignmentId: req.params.assignmentId,
       accountId: req.body?.accountId,
+      managerType: req.body?.managerType,
       replacedBy: req.account._id,
     });
     return res.status(200).json(result);
@@ -445,6 +450,24 @@ export const replaceManagerAssignmentController = async (req, res) => {
     return res.status(status).json({
       success: false,
       message: status === 500 ? "Unable to replace manager assignment" : error.message,
+    });
+  }
+};
+
+export const updateManagerTypeController = async (req, res) => {
+  try {
+    const result = await updateManagerType({
+      assignmentId: req.params.assignmentId,
+      managerType: req.body?.managerType,
+      month: req.body?.month,
+    });
+    return res.status(200).json(result);
+  } catch (error) {
+    const status = error.statusCode || 500;
+    if (status === 500) console.error("Update Manager Type Error:", error.message);
+    return res.status(status).json({
+      success: false,
+      message: status === 500 ? "Unable to update manager type" : error.message,
     });
   }
 };

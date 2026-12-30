@@ -20,6 +20,24 @@
   padding: 17px;
   margin-bottom: 12px;
 }
+.monthSection {
+  display: grid;
+  gap: 0;
+  margin-bottom: 24px;
+  padding: 14px;
+  border: 1px solid var(--dash-border, #dce8df);
+  border-radius: 16px;
+  background: var(--dash-surface-raised, #fbfdfb);
+}
+.monthSection > h2 {
+  margin: 0 0 10px;
+  color: var(--dash-text, #263b2c);
+  font-size: 15px;
+  font-weight: 800;
+}
+.monthSection .progressCard {
+  margin-bottom: 10px;
+}
 .header h1 {
   margin: 0;
   color: var(--dash-text, #263b2c);
@@ -122,9 +140,6 @@
   color: var(--dash-status-success-text, #1f7a45);
 }
 .retirementBar {
-  position: sticky;
-  bottom: 8px;
-  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -133,9 +148,8 @@
   padding: 10px 12px;
   border: 1px solid var(--dash-border, #dce8df);
   border-radius: 11px;
-  background: var(--dash-surface, #fffffff2);
+  background: var(--dash-surface, #fff);
   box-shadow: 0 5px 20px var(--dash-shadow, #25452e14);
-  backdrop-filter: blur(8px);
 }
 .retirementBar > div { display: flex; align-items: center; gap: 8px; color: var(--dash-text-muted, #7d8c82); font-size: 10px; }
 .retirementBar button {
@@ -146,7 +160,8 @@
 }
 .retirementBar button:disabled { opacity: 0.5; cursor: not-allowed; }
 .error,
-.state {
+.state,
+.notice {
   margin: 10px 0;
   padding: 11px 12px;
   border: 1px solid var(--dash-status-error-border, #f1d5d1);
@@ -156,6 +171,11 @@
   font-size: 10px;
 }
 .state { text-align: center; }
+.notice {
+  border-color: var(--dash-status-success-border, #cde7d7);
+  background: var(--dash-status-success-bg, #e7f5ec);
+  color: var(--dash-status-success-text, #1f7a45);
+}
 @media (max-width: 620px) {
   .page { width: min(100% - 20px, 540px); padding-top: 13px; }
   .header { flex-direction: column-reverse; }

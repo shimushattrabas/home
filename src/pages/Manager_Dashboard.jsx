@@ -10,6 +10,7 @@ function ManagerDashboard() {
   const [status, setStatus] = useState("loading");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [account, setAccount] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -27,7 +28,9 @@ function ManagerDashboard() {
         // Role comes from the authenticated backend session, never local state.
         const data = await apiRequest("/api/auth/me");
         if (!active) return;
-        setStatus(data?.account?.role === "manager" ? "allowed" : "forbidden");
+        const nextAccount = data?.account || null;
+        setAccount(nextAccount);
+        setStatus(nextAccount?.role === "manager" ? "allowed" : "forbidden");
       } catch (err) {
         if (!active) return;
         if (err.status === 401) {
@@ -44,6 +47,27 @@ function ManagerDashboard() {
     return () => { active = false; };
   }, [attempt]);
 
+  useEffect(() => {
+    const refreshManagerType = async () => {
+      if (!getToken()) return;
+      try {
+        const data = await apiRequest("/api/auth/me");
+        setAccount(data?.account || null);
+      } catch {
+        // Keep the current dashboard context if a background refresh fails.
+      }
+    };
+
+    const intervalId = window.setInterval(refreshManagerType, 15000);
+    window.addEventListener("focus", refreshManagerType);
+    window.addEventListener("storage", refreshManagerType);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshManagerType);
+      window.removeEventListener("storage", refreshManagerType);
+    };
+  }, []);
+
   const signOut = useCallback(() => {
     clearToken();
     navigate("/", { replace: true });
@@ -52,7 +76,7 @@ function ManagerDashboard() {
   if (status === "allowed") {
     return (
       <div className="manager-dashboard">
-        <Dashboard mode="manager" basePath="/manager" />
+        <Dashboard mode="manager" basePath="/manager" authAccount={account} />
       </div>
     );
   }

@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   createManagerAssignment,
   replaceManagerAssignment,
+  resolveManagerAssignmentContext,
+  updateManagerType,
 } from "./managerAssignmentService.js";
 
 const ACCOUNT_A = "00000000000000000000000a";
@@ -32,6 +34,14 @@ const matches = (record, filter) => Object.entries(filter).every(([key, value]) 
     if (value.$lt && !(record.startMonth < value.$lt)) return false;
     if (value.$lte && !(record.startMonth <= value.$lte)) return false;
     return true;
+  }
+  if (key === "endMonth" && value && typeof value === "object") {
+    if (value.$gte && !((record.endMonth || record.startMonth) >= value.$gte)) return false;
+    return true;
+  }
+  if (key === "managerTypeByMonth.month") {
+    const hasMonth = (record.managerTypeByMonth || []).some((entry) => entry.month === value);
+    return value?.$ne ? !hasMonth : hasMonth;
   }
   return record[key] === value;
 });
@@ -86,7 +96,22 @@ const makeModels = () => {
     findOneAndUpdate(filter, update) {
       return makeQuery(() => {
         const assignment = assignments.find((item) => matches(item, filter));
-        if (assignment) Object.assign(assignment, update.$set);
+        if (assignment) {
+          if (update.$set) {
+            for (const [key, value] of Object.entries(update.$set)) {
+              if (key === "managerTypeByMonth.$.managerType") {
+                const month = filter["managerTypeByMonth.month"];
+                const entry = assignment.managerTypeByMonth.find((item) => item.month === month);
+                if (entry) entry.managerType = value;
+              } else {
+                assignment[key] = value;
+              }
+            }
+          }
+          if (update.$push?.managerTypeByMonth) {
+            assignment.managerTypeByMonth.push(update.$push.managerTypeByMonth);
+          }
+        }
         return assignment || null;
       });
     },
@@ -183,6 +208,109 @@ test("rejects a duplicate block-month slot and a manager already assigned to ano
     }),
     { statusCode: 400 }
   );
+});
+
+test("extends the same manager assignment by exactly one consecutive month", async () => {
+  const models = makeModels();
+  const dependencies = withModels(models);
+  const first = await createManagerAssignment({
+    ...dependencies,
+    accountId: ACCOUNT_A,
+    startMonth: "2026-12",
+    block: "A",
+    actor: ADMIN,
+    now: NOW,
+  });
+  const next = await createManagerAssignment({
+    ...dependencies,
+    accountId: ACCOUNT_A,
+    startMonth: "2027-01",
+    block: "A",
+    actor: ADMIN,
+    now: NOW,
+  });
+
+  assert.equal(next.assignment.extended, true);
+  assert.equal(next.assignment.assignmentId, first.assignment.assignmentId);
+  assert.equal(models.assignments.length, 1);
+  assert.equal(models.assignments[0].startMonth, "2026-12");
+  assert.equal(models.assignments[0].endMonth, "2027-01");
+  assert.deepEqual(models.assignments[0].managerTypeByMonth, [
+    { month: "2026-12", managerType: "main" },
+    { month: "2027-01", managerType: "main" },
+  ]);
+});
+
+test("keeps Main and Sub manager types independent across consecutive months", async () => {
+  const models = makeModels();
+  const dependencies = withModels(models);
+  await createManagerAssignment({
+    ...dependencies,
+    accountId: ACCOUNT_A,
+    startMonth: "2026-12",
+    block: "A",
+    managerType: "main",
+    actor: ADMIN,
+    now: NOW,
+  });
+  await createManagerAssignment({
+    ...dependencies,
+    accountId: ACCOUNT_A,
+    startMonth: "2027-01",
+    block: "A",
+    managerType: "sub",
+    actor: ADMIN,
+    now: NOW,
+  });
+
+  assert.equal(models.assignments[0].managerType, "main");
+  assert.deepEqual(models.assignments[0].managerTypeByMonth, [
+    { month: "2026-12", managerType: "main" },
+    { month: "2027-01", managerType: "sub" },
+  ]);
+
+  await updateManagerType({
+    assignmentId: models.assignments[0]._id,
+    managerType: "main",
+    month: "2027-01",
+    ...dependencies,
+  });
+  assert.deepEqual(models.assignments[0].managerTypeByMonth, [
+    { month: "2026-12", managerType: "main" },
+    { month: "2027-01", managerType: "main" },
+  ]);
+});
+
+test("manager context uses the role assigned to the current month", async () => {
+  const assignment = {
+    startMonth: "2026-12",
+    endMonth: "2027-01",
+    block: "A",
+    activatedAt: NOW,
+    managerType: "main",
+    managerTypeByMonth: [
+      { month: "2026-12", managerType: "main" },
+      { month: "2027-01", managerType: "sub" },
+    ],
+  };
+  const AssignmentModel = {
+    findOne() {
+      return makeQuery(() => assignment);
+    },
+  };
+  const currentMonthContext = await resolveManagerAssignmentContext(
+    { _id: ACCOUNT_A, role: "manager", managedBlocks: ["A"] },
+    NOW,
+    { AssignmentModel, activateAssignments: async () => {} }
+  );
+  const nextMonthContext = await resolveManagerAssignmentContext(
+    { _id: ACCOUNT_A, role: "manager", managedBlocks: ["A"] },
+    new Date("2027-01-15T10:00:00.000Z"),
+    { AssignmentModel, activateAssignments: async () => {} }
+  );
+
+  assert.equal(currentMonthContext.managerType, "main");
+  assert.equal(nextMonthContext.managerType, "sub");
 });
 
 test("replaces a block assignment without deleting its original history", async () => {

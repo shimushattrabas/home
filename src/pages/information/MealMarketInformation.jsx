@@ -31,6 +31,13 @@ const formatMoney = (value) => `৳${Number(value).toLocaleString("en-BD", {
   maximumFractionDigits: 2,
 })}`;
 
+const formatMonth = (month) => {
+  if (!month) return "";
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1, 1))
+    .toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+};
+
 const formatDate = (dateKey) => {
   if (!dateKey) return "Date unavailable";
   const [year, month, day] = dateKey.split("-").map(Number);
@@ -178,6 +185,9 @@ function MarketHistoryCard({ market, reduceMotion, index }) {
 export default function MealMarketInformation({ onBack }) {
   const reduceMotion = useReducedMotion();
   const [information, setInformation] = useState(null);
+  const [selectedMonth, setSelectedMonth] = useState(
+    () => new URLSearchParams(window.location.search).get("month") || ""
+  );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -185,14 +195,21 @@ export default function MealMarketInformation({ onBack }) {
     setLoading(true);
     setLoadError("");
     try {
-      const result = await apiRequest("/api/member/meal-market-information");
+      const query = selectedMonth ? `?month=${encodeURIComponent(selectedMonth)}` : "";
+      const result = await apiRequest(`/api/member/meal-market-information${query}`);
       setInformation(result);
+      if (result?.selectedMonth && result.selectedMonth !== selectedMonth) {
+        setSelectedMonth(result.selectedMonth);
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("month", result.selectedMonth);
+        window.history.replaceState({}, "", nextUrl);
+      }
     } catch (error) {
       setLoadError(error?.data?.message || error.message || "Unable to load meal market information.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedMonth]);
 
   useEffect(() => {
     loadInformation();
@@ -219,8 +236,29 @@ export default function MealMarketInformation({ onBack }) {
         </div>
       </header>
 
+      {!loading && (information?.availableMonths || []).length > 0 && (
+        <section className={styles.monthSelector} aria-label="Select meal information month">
+          <span>Select month</span>
+          <select
+            value={selectedMonth}
+            onChange={(event) => setSelectedMonth(event.target.value)}
+          >
+            <option value="" disabled>Choose a month</option>
+            {(information?.availableMonths || []).map((month) => (
+              <option key={month} value={month}>{formatMonth(month)}</option>
+            ))}
+          </select>
+        </section>
+      )}
+
       <AnimatePresence mode="wait" initial={false}>
-        {loading ? (
+        {!selectedMonth ? (
+          !loading && (information?.availableMonths || []).length === 0 ? (
+            <motion.p key="no-months" className={styles.state}>
+              No meal expense or market records are available yet.
+            </motion.p>
+          ) : null
+        ) : loading ? (
           <motion.p
             key="loading"
             className={styles.state}

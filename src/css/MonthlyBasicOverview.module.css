@@ -299,6 +299,322 @@
 }
 .publishBar button:disabled { opacity: 0.55; cursor: not-allowed; }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.printHeader,
+.printBreakdown,
+.printOnly,
+.printFooter {
+  display: none;
+}
+
+@media (max-width: 620px) {
+  .headerActions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .headerActions .backButton {
+    flex: 1;
+    min-height: 40px;
+    padding-inline: 12px;
+    border-radius: 11px;
+  }
+
+  .headerActions .backButton:first-child {
+    order: 2;
+  }
+
+  .headerActions .backButton:last-child {
+    order: 1;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+
+  :global(html),
+  :global(body),
+  :global(#root) {
+    width: 100%;
+    margin: 0;
+    background: #fff !important;
+  }
+
+  :global(.dashboard-layout) :global(.mobile-bottom-nav),
+  :global(.dashboard-layout) :global(.desktop-sidebar),
+  :global(.dashboard-layout) :global(.profileHeader),
+  :global(.dashboard-layout) :global([class*="profileHeader"]) {
+    display: none !important;
+  }
+
+  :global(.dashboard-scroll) {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  :global(.dashboard-layout),
+  :global(.dashboard-main),
+  :global(.dashboard-scroll),
+  :global(.manager-dashboard),
+  :global(.admin-dashboard) {
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  .page {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 6mm 6mm 12mm;
+    box-sizing: border-box;
+    color: #111 !important;
+    background: #fff !important;
+    font-family: Arial, "Noto Sans Bengali", sans-serif;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .printHeader {
+    display: block;
+    margin: 0 0 6mm;
+    padding: 0 0 3mm;
+    border-bottom: 1px solid #444;
+    color: #111 !important;
+    text-align: center;
+  }
+
+  .printHeader > strong {
+    display: block;
+    margin-bottom: 1.5mm;
+    font-size: 19pt;
+    font-weight: 800;
+  }
+
+  .printHeader h1 {
+    margin: 0;
+    color: #111 !important;
+    font-size: 15pt;
+    font-weight: 700;
+  }
+
+  .printHeader > span {
+    display: block;
+    margin-top: 1mm;
+    color: #333 !important;
+    font-size: 9pt;
+  }
+
+  .header {
+    display: none !important;
+  }
+
+  .headerActions,
+  .backButton,
+  .publishBar,
+  .filter {
+    display: none !important;
+  }
+
+  .formulaCard,
+  .summaryGrid {
+    display: none !important;
+  }
+
+  .tablePanel {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+
+  .tableHeading {
+    display: none !important;
+  }
+
+  .blockTable {
+    margin: 0 0 3mm;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .blockHeading {
+    padding: 2mm 2.5mm;
+    border: 1px solid #777;
+    border-bottom: 0;
+    border-radius: 0;
+    background: #eee !important;
+    color: #111 !important;
+  }
+
+  .blockHeading strong {
+    font-size: 9pt;
+  }
+
+  .blockHeading span {
+    color: #333 !important;
+    font-size: 8pt;
+  }
+
+  .tableWrap {
+    overflow: visible;
+    border-radius: 0;
+    border-color: #777;
+  }
+
+  .tableWrap table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+    border-collapse: collapse;
+    color: #111 !important;
+    font-size: 6.5pt;
+  }
+
+  .tableWrap th,
+  .tableWrap td {
+    padding: 0.75mm 0.65mm;
+    border: 0.4pt solid #999 !important;
+    background: #fff !important;
+    color: #111 !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.1;
+    vertical-align: middle;
+  }
+
+  .tableWrap thead {
+    display: table-header-group;
+  }
+
+  .tableWrap tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .tableWrap th {
+    background: #e9e9e9 !important;
+    font-size: 6pt;
+    font-weight: 700;
+  }
+
+  .tableWrap td:first-child {
+    min-width: 0;
+    width: 18%;
+  }
+
+  .tableWrap th:first-child {
+    width: 18%;
+  }
+
+  .memberIdentity {
+    gap: 0;
+  }
+
+  .memberIdentity img,
+  .avatar {
+    display: none !important;
+  }
+
+  .memberIdentity strong,
+  .memberIdentity small {
+    color: #111 !important;
+    font-size: 6.5pt;
+  }
+
+  .memberMeta {
+    display: none !important;
+  }
+
+  .printFooter {
+    position: fixed;
+    right: 6mm;
+    bottom: 3mm;
+    left: 6mm;
+    display: block;
+    overflow: hidden;
+    padding-top: 1mm;
+    border-top: 0.4pt solid #999;
+    background: #fff !important;
+    color: #111 !important;
+    font-size: 6pt;
+    line-height: 1.1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .basicPayment,
+  .negative,
+  .positive {
+    color: #111 !important;
+  }
+
+  .printBreakdown {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+    color: #111 !important;
+    font-size: 10pt;
+  }
+
+  .printBreakdown tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .printBreakdown th,
+  .printBreakdown td {
+    width: 50%;
+    padding: 2.5mm 3mm;
+    border: 0.5pt solid #999;
+    background: #fff !important;
+    color: #111 !important;
+    text-align: left;
+  }
+
+  .printBreakdown th {
+    font-weight: 700;
+  }
+
+  .summaryGrid {
+    display: none !important;
+  }
+
+  .screenOnly {
+    display: none !important;
+  }
+
+  .printOnly {
+    display: inline !important;
+  }
+
+  .page :global(*) {
+    color: #111 !important;
+    background-color: #fff !important;
+  }
+
+  .tableWrap th {
+    background-color: #eee !important;
+  }
+}
+
 @media (max-width: 900px) {
   .summaryGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

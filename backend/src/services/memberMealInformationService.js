@@ -4,6 +4,7 @@ import { ensureSharedInformationAccess } from "../utils/sharedInformationAccess.
 
 export const getMemberMealMarketInformation = async ({
   account,
+  month,
   UserModel,
   DepositModel,
   ExpenseModel,
@@ -21,9 +22,10 @@ export const getMemberMealMarketInformation = async ({
     ...(PaymentModel ? { PaymentModel } : {}),
   };
   const [expenseData, creditSummary] = await Promise.all([
-    getMealExpenseDashboardData({ isDemo, ...modelOptions }),
+    getMealExpenseDashboardData({ isDemo, month, ...modelOptions }),
     getMealCreditPaymentSummary({
       isDemo,
+      month,
       ...(ExpenseModel ? { ExpenseModel } : {}),
       ...(MarketModel ? { MarketModel } : {}),
       ...(PaymentModel ? { PaymentModel } : {}),
@@ -40,5 +42,7 @@ export const getMemberMealMarketInformation = async ({
     },
     categories: expenseData.categories,
     markets: expenseData.markets,
+    selectedMonth: expenseData.selectedMonth,
+    availableMonths: expenseData.availableMonths,
   };
 };

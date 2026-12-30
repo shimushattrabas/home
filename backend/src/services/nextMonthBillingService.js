@@ -21,6 +21,9 @@ const billingError = (message, statusCode = 400) => {
 };
 
 const assertAccess = (account) => {
+  if ((account?.managerType || "main") === "sub") {
+    throw billingError("Main manager access required.", 403);
+  }
   const allowed = hasManagerAccess(account) ||
     account?.role === "admin";
   if (!allowed) throw billingError("Manager responsibility required.", 403);
@@ -194,13 +197,20 @@ export const distributeGasBill = ({ totalAmount, memberIds }) => {
 export const getNextMonthBilling = async ({
   account,
   billingMonth,
+  managerMonth,
   now = new Date(),
   UserModel = User,
   BillingModel = NextMonthBilling,
   GasDistributionModel = NextMonthGasDistribution,
 }) => {
   const authorizedBlocks = assertAccess(account);
-  const selectedMonth = validateBillingMonth(billingMonth || getNextMonthKey(now), now);
+  let selectedMonth;
+  if (managerMonth) {
+    const [year, monthNumber] = managerMonth.split("-").map(Number);
+    selectedMonth = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 7);
+  } else {
+    selectedMonth = validateBillingMonth(billingMonth || getNextMonthKey(now), now);
+  }
   const memberQuery = {
     status: "active",
     block: { $in: authorizedBlocks },
@@ -278,6 +288,7 @@ const savedPlanScope = (gasPlan) => gasPlan?.scope || "all";
 export const saveNextMonthBilling = async ({
   account,
   billingMonth,
+  managerMonth,
   records,
   gasDistribution,
   now = new Date(),
@@ -288,7 +299,13 @@ export const saveNextMonthBilling = async ({
   startSession = () => mongoose.startSession(),
 }) => {
   const authorizedBlocks = assertAccess(account);
-  const selectedMonth = validateBillingMonth(billingMonth, now);
+  let selectedMonth;
+  if (managerMonth) {
+    const [year, monthNumber] = managerMonth.split("-").map(Number);
+    selectedMonth = new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 7);
+  } else {
+    selectedMonth = validateBillingMonth(billingMonth, now);
+  }
   const lockedOverview = await OverviewModel.findOne({
     month: getPreviousMonthKey(selectedMonth),
     isDemo: Boolean(account.isDemo),

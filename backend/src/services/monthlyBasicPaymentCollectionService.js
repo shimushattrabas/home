@@ -16,6 +16,9 @@ const collectionError = (message, statusCode = 400) => {
 };
 
 const ensureCollectionAccess = (account) => {
+  if ((account?.managerType || "main") === "sub") {
+    throw collectionError("Main manager access required.", 403);
+  }
   const allowed = hasManagerAccess(account) ||
     (account?.role === "admin" &&
       Boolean(account.hasManagerResponsibilities || account.managedBlocks?.length));

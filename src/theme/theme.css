@@ -514,6 +514,46 @@ body {
   color: var(--app-text-soft);
 }
 
+:root[data-manager-type="sub"] .manager-dashboard {
+  --dash-bg: #fdfbf2;
+  --dash-tint: #f8f0c7;
+  --dash-border: #eadc9c;
+  --dash-border-strong: #d1b84f;
+  --dash-text: #4a4020;
+  --dash-text-soft: #74682e;
+  --dash-text-muted: #918542;
+  --dash-primary: #c29a18;
+  --dash-primary-strong: #92730d;
+  --dash-primary-mid: #dabd43;
+  --dash-shadow: #6b5a1016;
+  --dash-shadow-strong: #6b5a1032;
+  --dash-overlay: #352f1280;
+  --dash-nav-bg: #fffefa;
+  --dash-focus: #c29a182b;
+  --dash-cover-start: #80680f;
+  --dash-cover-end: #d1ad2d;
+}
+
+:root[data-theme="dark"][data-manager-type="sub"] .manager-dashboard {
+  --dash-bg: #1f1d13;
+  --dash-surface: #2d2b1d;
+  --dash-surface-raised: #3a3724;
+  --dash-surface-soft: #463f27;
+  --dash-tint: #45402a;
+  --dash-border: #5d5531;
+  --dash-border-strong: #817542;
+  --dash-text: #faf7e8;
+  --dash-text-soft: #ded7b6;
+  --dash-text-muted: #bbb38d;
+  --dash-primary: #dfc14b;
+  --dash-primary-strong: #f0d875;
+  --dash-primary-mid: #d7b73e;
+  --dash-cover-start: #68591c;
+  --dash-cover-end: #a88b21;
+  --dash-nav-bg: #2d2b1ded;
+  --dash-focus: #dfc14b35;
+}
+
 :root[data-manager-term="previous"] .manager-dashboard {
   --dash-bg: #f5f3fa;
   --dash-tint: #eee9f8;

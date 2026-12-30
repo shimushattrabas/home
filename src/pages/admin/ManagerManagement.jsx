@@ -8,11 +8,11 @@ import {
   ChevronRight,
   Plus,
   ShieldCheck,
-  UserRound,
   X,
 } from "lucide-react";
 
 import { apiRequest } from "../../api/client";
+import defaultProfileImage from "../../assets/profile.png";
 import styles from "../../css/AdminManagerManagement.module.css";
 
 const STATUS_LABELS = {
@@ -37,6 +37,38 @@ const formatPersonMeta = (person) => [
   person.room ? `Room ${person.room}` : "",
 ].filter(Boolean).join(" · ");
 
+const nextMonth = (month) => {
+  if (!month) return "";
+  const [year, value] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, value, 1)).toISOString().slice(0, 7);
+};
+
+const resolveImageUrl = (value) => {
+  if (!value || typeof value !== "string") return "";
+  if (/^https?:\/\//i.test(value) || value.startsWith("data:") || value.startsWith("blob:")) return value;
+  const apiBase = (
+    import.meta.env.VITE_API_URL ||
+    (import.meta.env.DEV ? "http://localhost:5000" : "")
+  ).replace(/\/+$/, "");
+  return apiBase ? `${apiBase}${value.startsWith("/") ? "" : "/"}${value}` : value;
+};
+
+function PersonAvatar({ person, className }) {
+  const [failed, setFailed] = useState(false);
+  const image = resolveImageUrl(person.profileImage);
+  useEffect(() => setFailed(false), [image]);
+
+  return (
+    <span className={className}>
+      {image && !failed ? (
+        <img src={image} alt="" onError={() => setFailed(true)} />
+      ) : (
+        <img src={defaultProfileImage} alt="" />
+      )}
+    </span>
+  );
+}
+
 function ManagerManagement({ onBack }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -45,7 +77,9 @@ function ManagerManagement({ onBack }) {
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const [startMonth, setStartMonth] = useState("");
+  const [endMonth, setEndMonth] = useState("");
   const [selectedBlock, setSelectedBlock] = useState("A");
+  const [selectedManagerType, setSelectedManagerType] = useState("main");
   const [viewMonth, setViewMonth] = useState("");
   const [replacingAssignment, setReplacingAssignment] = useState(null);
   const [reviewing, setReviewing] = useState(false);
@@ -59,6 +93,7 @@ function ManagerManagement({ onBack }) {
       const result = await apiRequest("/api/admin/manager-assignments");
       setData(result);
       setStartMonth((current) => current || result.currentMonth || "");
+      setEndMonth((current) => current || result.currentMonth || "");
       setViewMonth((current) => current || result.currentMonth || "");
     } catch (err) {
       setError(err?.data?.message || err.message || "Unable to load manager assignments.");
@@ -72,9 +107,16 @@ function ManagerManagement({ onBack }) {
   }, [loadData]);
 
   const candidates = data?.candidates || [];
+  const canExtendCandidate = (candidate) => (
+    !replacingAssignment &&
+    candidate.existingAssignmentBlock === selectedBlock &&
+    startMonth === nextMonth(candidate.existingAssignmentEndMonth)
+  );
   const eligibleCandidates = candidates.filter((candidate) => (
     candidate.eligible &&
-    !candidate.assigned &&
+    (!candidate.assigned || (
+      canExtendCandidate(candidate)
+    )) &&
     (candidate.role === "admin"
       ? !candidate.block || candidate.block === selectedBlock
       : candidate.block === selectedBlock)
@@ -85,24 +127,34 @@ function ManagerManagement({ onBack }) {
   );
   const visibleManagers = useMemo(
     () => (data?.managers || []).filter((manager) => (
-      manager.startMonth === viewMonth ||
+      (manager.startMonth <= viewMonth &&
+        (manager.endMonth || manager.startMonth) >= viewMonth) ||
       (manager.legacy && viewMonth === data?.currentMonth)
     )),
     [data, viewMonth]
   );
+  const managerTypeForMonth = (manager) => (
+    manager.managerTypeByMonth?.find((entry) => entry.month === viewMonth)?.managerType ||
+    manager.managerType ||
+    "main"
+  );
   const expectedStatus = startMonth && data?.currentMonth
     ? replacingAssignment
       ? replacingAssignment.status === "active" ? "Active" : "Scheduled"
-      : startMonth === data.currentMonth &&
-        selectedPerson?.canStartCurrentMonthByBlock?.[selectedBlock]
-        ? "Active"
-        : "Scheduled"
+      : selectedPerson?.assigned
+        ? STATUS_LABELS[selectedPerson.existingAssignmentStatus] || "Active"
+        : startMonth === data.currentMonth &&
+          selectedPerson?.canStartCurrentMonthByBlock?.[selectedBlock]
+          ? "Active"
+          : "Scheduled"
     : "";
 
   const openAddDialog = () => {
     setSelectedAccountId("");
     setStartMonth(data?.currentMonth || "");
+    setEndMonth(data?.currentMonth || "");
     setSelectedBlock("A");
+    setSelectedManagerType("main");
     setReplacingAssignment(null);
     setReviewing(false);
     setFormError("");
@@ -120,7 +172,9 @@ function ManagerManagement({ onBack }) {
   const openReplaceDialog = (assignment) => {
     setSelectedAccountId("");
     setStartMonth(assignment.startMonth);
+    setEndMonth(assignment.endMonth || assignment.startMonth);
     setSelectedBlock(assignment.assignmentBlock);
+    setSelectedManagerType(managerTypeForMonth(assignment));
     setReplacingAssignment(assignment);
     setReviewing(false);
     setFormError("");
@@ -130,12 +184,20 @@ function ManagerManagement({ onBack }) {
   const reviewAssignment = (event) => {
     event.preventDefault();
     setFormError("");
-    if (!selectedPerson || !selectedPerson.eligible || selectedPerson.assigned) {
+    if (
+      !selectedPerson ||
+      !selectedPerson.eligible ||
+      (selectedPerson.assigned && !canExtendCandidate(selectedPerson))
+    ) {
       setFormError("Select an eligible person who does not already have an unsettled assignment.");
       return;
     }
     if (!startMonth || startMonth < data.currentMonth) {
       setFormError("Choose the current month or a future month.");
+      return;
+    }
+    if (replacingAssignment && (!endMonth || endMonth < startMonth)) {
+      setFormError("End month must be the start month or a later month.");
       return;
     }
     if (!["A", "B"].includes(selectedBlock)) {
@@ -145,7 +207,8 @@ function ManagerManagement({ onBack }) {
     const occupiedSlot = (data?.managers || []).some((manager) => (
       manager.assignmentId !== replacingAssignment?.assignmentId &&
       manager.assignmentBlock === selectedBlock &&
-      manager.startMonth === startMonth
+      manager.startMonth <= startMonth &&
+      (manager.endMonth || manager.startMonth) >= startMonth
     ));
     if (occupiedSlot) {
       setFormError(`Block ${selectedBlock} already has a manager for this month. Replace that assignment instead.`);
@@ -162,11 +225,17 @@ function ManagerManagement({ onBack }) {
       const result = replacingAssignment
         ? await apiRequest(`/api/admin/manager-assignments/${encodeURIComponent(replacingAssignment.assignmentId)}/replace`, {
             method: "PUT",
-            body: { accountId: selectedPerson.accountId },
+            body: { accountId: selectedPerson.accountId, managerType: selectedManagerType, endMonth },
           })
         : await apiRequest("/api/admin/manager-assignments", {
             method: "POST",
-            body: { accountId: selectedPerson.accountId, startMonth, block: selectedBlock },
+            body: {
+              accountId: selectedPerson.accountId,
+              startMonth,
+              endMonth: startMonth,
+              block: selectedBlock,
+              managerType: selectedManagerType,
+            },
           });
       setShowAddDialog(false);
       setReviewing(false);
@@ -174,12 +243,31 @@ function ManagerManagement({ onBack }) {
       setReplacingAssignment(null);
       const savedStatus = STATUS_LABELS[result.assignment.status] || "Scheduled";
       setNotice(
-        `${selectedPerson.name} is ${savedStatus.toLowerCase()} as Block ${selectedBlock} manager from ${formatMonth(startMonth)}.`
+        `${selectedPerson.name} is ${savedStatus.toLowerCase()} as ${selectedManagerType === "sub" ? "Sub" : "Main"} Manager for Block ${selectedBlock} in ${formatMonth(startMonth)}${result.assignment.extended ? " (consecutive assignment extended)" : ""}.`
       );
       await loadData();
     } catch (err) {
       setFormError(err?.data?.message || err.message || "Unable to save this manager assignment.");
       setReviewing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const changeManagerType = async (manager, managerType) => {
+    if (!manager.assignmentId || managerTypeForMonth(manager) === managerType) return;
+    setSaving(true);
+    setFormError("");
+    setNotice("");
+    try {
+      await apiRequest(`/api/admin/manager-assignments/${encodeURIComponent(manager.assignmentId)}/type`, {
+        method: "PATCH",
+        body: { managerType, month: viewMonth },
+      });
+      setNotice(`${manager.name} is now a ${managerType === "sub" ? "Sub" : "Main"} Manager for ${formatMonth(viewMonth)}.`);
+      await loadData();
+    } catch (err) {
+      setNotice(err?.data?.message || err.message || "Unable to change manager type.");
     } finally {
       setSaving(false);
     }
@@ -241,7 +329,7 @@ function ManagerManagement({ onBack }) {
             <div className={styles.managerList}>
               {visibleManagers.map((manager) => (
                 <article className={styles.managerCard} key={manager.assignmentId || manager.accountId}>
-                  <div className={styles.personIcon}><UserRound size={20} /></div>
+                <PersonAvatar person={manager} className={styles.personIcon} />
                   <div className={styles.managerCopy}>
                     <strong>{manager.name}</strong>
                     <span className={styles.personMeta}>
@@ -249,11 +337,25 @@ function ManagerManagement({ onBack }) {
                     </span>
                     <span className={styles.assignmentMeta}>
                       {manager.assignmentBlock
-                        ? `Block ${manager.assignmentBlock} · Responsibility from ${formatMonth(manager.startMonth)}`
+                        ? `Block ${manager.assignmentBlock} · ${formatMonth(manager.startMonth)} to ${formatMonth(manager.endMonth || manager.startMonth)}`
                         : "Existing manager · start month not recorded"}
                       {manager.waitingForSettlement ? " · Waiting for previous settlement" : ""}
+                      {" "}· {managerTypeForMonth(manager) === "sub" ? "Sub Manager" : "Main Manager"}
                     </span>
                   </div>
+                  {manager.assignmentId && (
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      disabled={saving}
+                      onClick={() => changeManagerType(
+                        manager,
+                        managerTypeForMonth(manager) === "sub" ? "main" : "sub"
+                      )}
+                    >
+                      Make {managerTypeForMonth(manager) === "sub" ? "Main" : "Sub"}
+                    </button>
+                  )}
                   {manager.assignmentId && manager.startMonth >= (data?.currentMonth || "") && (
                     <button
                       type="button"
@@ -312,16 +414,60 @@ function ManagerManagement({ onBack }) {
                   {replacingAssignment && (
                     <p className={styles.helpText}>Replacement keeps the original block and start month.</p>
                   )}
+                  <label className={styles.monthField}>
+                    <span>Manager type</span>
+                    <select
+                      value={selectedManagerType}
+                      onChange={(event) => setSelectedManagerType(event.target.value)}
+                    >
+                      <option value="main">Main Manager</option>
+                      <option value="sub">Sub Manager</option>
+                    </select>
+                  </label>
                 </section>
 
                 <section className={styles.formSection}>
-                  <h3><span>2</span> Select a person</h3>
+                  <h3><span>2</span> Appointment month</h3>
+                  <label className={styles.monthField}>
+                    <span><CalendarDays size={16} /> Select the manager month</span>
+                    <input
+                      type="month"
+                      value={startMonth}
+                      min={data?.currentMonth}
+                      onChange={(event) => {
+                        setStartMonth(event.target.value);
+                        setSelectedAccountId("");
+                      }}
+                      disabled={Boolean(replacingAssignment)}
+                      required
+                    />
+                  </label>
+                  {replacingAssignment && (
+                    <label className={styles.monthField}>
+                      <span><CalendarDays size={16} /> Assignment through month</span>
+                      <input
+                        type="month"
+                        value={endMonth}
+                        min={startMonth || data?.currentMonth}
+                        onChange={(event) => setEndMonth(event.target.value)}
+                        required
+                      />
+                    </label>
+                  )}
+                  <p className={styles.helpText}>
+                    Months follow Asia/Dhaka. Assigning the same person to the next consecutive month extends their roadmap.
+                  </p>
+                </section>
+
+                <section className={styles.formSection}>
+                  <h3><span>3</span> Select a person</h3>
                   <p className={styles.helpText}>
                     Choose an eligible existing account in the selected block.
                   </p>
                   <div className={styles.candidateList}>
                     {eligibleCandidates.map((candidate) => {
-                      const disabled = !candidate.eligible || candidate.assigned;
+                      const canExtend = canExtendCandidate(candidate);
+                      const disabled = !candidate.eligible || (candidate.assigned && !canExtend);
                       const selected = candidate.accountId === selectedAccountId;
                       return (
                         <button
@@ -332,12 +478,18 @@ function ManagerManagement({ onBack }) {
                           disabled={disabled}
                           aria-pressed={selected}
                         >
-                          <span className={styles.candidateIcon}><UserRound size={18} /></span>
+                          <PersonAvatar person={candidate} className={styles.candidateIcon} />
                           <span className={styles.candidateCopy}>
                             <strong>{candidate.name}</strong>
                             <small>{formatPersonMeta(candidate) || (candidate.role === "admin" ? candidate.loginId : candidate.role)}</small>
                             {candidate.role === "admin" && <small className={styles.adminNote}>Admin access will remain unchanged.</small>}
-                            {candidate.assigned && <small>This person already has an unsettled assignment.</small>}
+                            {candidate.assigned && (
+                              <small>
+                                {canExtend
+                                  ? "This consecutive month will extend their current assignment."
+                                  : "This person already has an unsettled assignment."}
+                              </small>
+                            )}
                             {!candidate.eligible && <small>This account is not eligible for assignment.</small>}
                           </span>
                           <span className={styles.selectionMark}>{selected ? <Check size={15} /> : null}</span>
@@ -348,24 +500,6 @@ function ManagerManagement({ onBack }) {
                       <p className={styles.emptyCandidates}>No eligible members are available for Block {selectedBlock}.</p>
                     )}
                   </div>
-                </section>
-
-                <section className={styles.formSection}>
-                  <h3><span>3</span> Responsibility start month</h3>
-                  <label className={styles.monthField}>
-                    <span><CalendarDays size={16} /> Select month and year</span>
-                    <input
-                      type="month"
-                      value={startMonth}
-                      min={data?.currentMonth}
-                      onChange={(event) => setStartMonth(event.target.value)}
-                      disabled={Boolean(replacingAssignment)}
-                      required
-                    />
-                  </label>
-                  <p className={styles.helpText}>
-                    Months follow Asia/Dhaka. If previous responsibility is unsettled, a current-month assignment stays scheduled until settlement.
-                  </p>
                 </section>
 
                 {formError && <p className={styles.formError} role="alert">{formError}</p>}
@@ -382,7 +516,12 @@ function ManagerManagement({ onBack }) {
                   <div><dt>Person</dt><dd>{selectedPerson?.name}</dd></div>
                   <div><dt>Member ID</dt><dd>{selectedPerson?.memberId || "Not available"}</dd></div>
                   <div><dt>Block / Room</dt><dd>{[selectedPerson?.block && `Block ${selectedPerson.block}`, selectedPerson?.room && `Room ${selectedPerson.room}`].filter(Boolean).join(" · ") || "Not available"}</dd></div>
-                  <div><dt>Start month</dt><dd>{formatMonth(startMonth)}</dd></div>
+                  <div><dt>Manager type</dt><dd>{selectedManagerType === "sub" ? "Sub Manager" : "Main Manager"}</dd></div>
+                  <div><dt>{replacingAssignment ? "Assignment period" : "Manager month"}</dt><dd>
+                    {replacingAssignment
+                      ? `${formatMonth(startMonth)} – ${formatMonth(endMonth)}`
+                      : formatMonth(startMonth)}
+                  </dd></div>
                   <div><dt>Starting status</dt><dd>{expectedStatus}</dd></div>
                 </dl>
                 {selectedPerson?.role === "admin" && (

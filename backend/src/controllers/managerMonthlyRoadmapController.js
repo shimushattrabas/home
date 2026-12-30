@@ -14,18 +14,24 @@ const respondWithError = (res, error, fallbackMessage) => {
 
 export const getManagerMonthlyRoadmapController = async (req, res) => {
   try {
-    const data = await getManagerMonthlyRoadmap({ account: req.account });
+    const data = await getManagerMonthlyRoadmap({
+      account: req.account,
+      managerMonth: req.query.month,
+    });
     return res.status(200).json(data);
   } catch (error) {
-    return respondWithError(res, error, "Unable to load manager monthly roadmap");
+    return respondWithError(res, error, "Unable to load manager roadmap");
   }
 };
 
 export const retireManagerForMonthController = async (req, res) => {
   try {
-    const result = await retireManagerForMonth({ account: req.account });
+    const result = await retireManagerForMonth({
+      account: req.account,
+      managerMonth: req.body?.month || req.query.month,
+    });
     return res.status(200).json(result);
   } catch (error) {
-    return respondWithError(res, error, "Unable to retire manager for this month");
+    return respondWithError(res, error, "Unable to close manager account for this month");
   }
 };

@@ -47,6 +47,11 @@ const accountSchema = new mongoose.Schema(
       enum: ["A", "B"],
       default: []
     },
+    managerType: {
+      type: String,
+      enum: ["main", "sub"],
+      default: "main",
+    },
 
     // Demo Data Isolation
     isDemo: {

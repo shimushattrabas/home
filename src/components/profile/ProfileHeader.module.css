@@ -407,6 +407,11 @@
 
 @media (min-width: 1000px) {
 
+  :global(.manager-dashboard) .profileHeader,
+  :global(.admin-dashboard) .profileHeader {
+    display: none !important;
+  }
+
   .profileHeader {
     max-width: 100%;
   }

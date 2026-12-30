@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, CheckCircle2, LockKeyhole, Megaphone, ShieldAlert } from "lucide-react";
+import { ArrowLeft, CheckCircle2, FileDown, LockKeyhole, Megaphone, ShieldAlert } from "lucide-react";
 
 import { apiRequest } from "../../api/client";
 import profileFallback from "../../assets/profile.png";
 import styles from "../../css/MonthlyBasicOverview.module.css";
+import { toPdfBasicPaymentWholeUnits } from "../../utils/monthlyBasicPaymentPdf.js";
 
 const formatMoney = (value) => `৳${Number(value || 0).toLocaleString("en-BD", {
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
 })}`;
 
+const formatPdfAmount = (value) => Number(value || 0).toLocaleString("en-BD", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
 const formatCount = (value) => Number(value || 0).toLocaleString("en-BD");
+const formatMonth = (month) => {
+  if (!month) return "";
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1, 1))
+    .toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+};
 const formatRice = (value) => Number(value || 0).toLocaleString("en-BD", {
   maximumFractionDigits: 4,
 });
@@ -40,6 +52,17 @@ function Avatar({ member }) {
   );
 }
 
+function MoneyCell({ value, className, wholeTaka = false }) {
+  return (
+    <td className={className}>
+      <span className={styles.screenOnly}>{formatMoney(value)}</span>
+      <span className={styles.printOnly}>
+        {formatPdfAmount(wholeTaka ? toPdfBasicPaymentWholeUnits(value) : value)}
+      </span>
+    </td>
+  );
+}
+
 function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
   const reduceMotion = useReducedMotion();
   const [data, setData] = useState(null);
@@ -48,18 +71,20 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [blockFilter, setBlockFilter] = useState("all");
+  const selectedMonth = new URLSearchParams(window.location.search).get("month") || "";
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      setData(await apiRequest(`${apiBase}/monthly-basic-overview`));
+      const query = selectedMonth ? `?month=${encodeURIComponent(selectedMonth)}` : "";
+      setData(await apiRequest(`${apiBase}/monthly-basic-overview${query}`));
     } catch (loadError) {
       setError(loadError?.data?.message || loadError.message || "Unable to load monthly overview.");
     } finally {
       setLoading(false);
     }
-  }, [apiBase]);
+  }, [apiBase, selectedMonth]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -67,12 +92,18 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
     (data?.members || []).filter((member) => blockFilter === "all" || member.block === blockFilter)
   ), [data, blockFilter]);
 
+  const openPdfPrint = () => {
+    setBlockFilter("all");
+    window.requestAnimationFrame(() => window.print());
+  };
+
   const publish = async () => {
     setPublishing(true);
     setError("");
     setNotice("");
     try {
-      await apiRequest(`${apiBase}/monthly-basic-overview`, { method: "POST" });
+      const query = selectedMonth ? `?month=${encodeURIComponent(selectedMonth)}` : "";
+      await apiRequest(`${apiBase}/monthly-basic-overview${query}`, { method: "POST" });
       setNotice(data?.published
         ? "Published Monthly Basic Overview updated successfully."
         : "Monthly Basic Overview published successfully.");
@@ -99,15 +130,27 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
 
   return (
     <section className={styles.page}>
+      <header className={styles.printHeader}>
+        <strong>শিমু ছাত্রাবাস</strong>
+        <h1>Monthly Basic Payment Preview</h1>
+        <span>
+          {formatMonth(data?.nextMonth)} bill · Calculated from {formatMonth(data?.month)} meal records · Amounts in BDT; Basic Payment rounded to whole taka
+        </span>
+      </header>
       <header className={styles.header}>
         <div>
           <span className={styles.eyebrow}>MONTHLY FINANCE</span>
           <h1>Monthly Basic Payment Preview</h1>
           <p>Review the complete hostel payment overview before publication.</p>
         </div>
-        <button type="button" className={styles.backButton} onClick={onBack}>
-          <ArrowLeft size={16} /> Manager menu
-        </button>
+        <div className={styles.headerActions}>
+          <button type="button" className={styles.backButton} onClick={openPdfPrint}>
+            <FileDown size={16} /> Export PDF
+          </button>
+          <button type="button" className={styles.backButton} onClick={onBack}>
+            <ArrowLeft size={16} /> Manager menu
+          </button>
+        </div>
       </header>
 
       <section className={`${styles.formulaCard} ${data?.canPublish ? styles.ready : styles.waiting}`}>
@@ -124,7 +167,7 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
           </strong>
           <p>
             Meal rate = Monthly meal expense / Total counted meals.
-            {" "}Basic payment = House rent + next-month additions + minimum-meal payment + meal outstanding balance.
+            {" "}Basic payment = House rent + next-month additions + minimum/actual meal payment - meal deposit.
           </p>
           {data?.lockedAt ? (
             <small>This report was finalized on {new Date(data.lockedAt).toLocaleDateString("en-BD")}.</small>
@@ -209,27 +252,37 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
                           <td>
                             <div className={styles.memberIdentity}>
                               <Avatar member={member} />
-                              <span><strong>{member.nameSnapshot}</strong><small>{member.memberIdSnapshot} · Room {member.roomSnapshot}</small></span>
+                              <span>
+                                <strong>{member.nameSnapshot}</strong>
+                                <small className={styles.memberMeta}>{member.memberIdSnapshot} · Room {member.roomSnapshot}</small>
+                              </span>
                             </div>
                           </td>
-                          <td>{formatMoney(member.houseRent)}</td>
-                          <td>{formatMoney(member.wifiAmount)}</td>
-                          <td>{formatMoney(member.electricityAmount)}</td>
-                          <td>{formatMoney(member.gasAmount)}</td>
-                          <td>{formatMoney(member.khalaAmount)}</td>
-                          <td>{formatMoney(member.otherAmount)}</td>
+                          <MoneyCell value={member.houseRent} />
+                          <MoneyCell value={member.wifiAmount} />
+                          <MoneyCell value={member.electricityAmount} />
+                          <MoneyCell value={member.gasAmount} />
+                          <MoneyCell value={member.khalaAmount} />
+                          <MoneyCell value={member.otherAmount} />
                           <td>{formatCount(member.minimumMealCount)}</td>
                           <td>{formatCount(member.mealCount)}</td>
                           <td>{formatCount(member.countedMealCount)}</td>
-                          <td>{formatMoney(member.feastMealAmount)}</td>
-                          <td>{formatMoney(member.mealRate)}</td>
-                          <td>{formatMoney(member.mealCost)}</td>
+                          <MoneyCell value={member.feastMealAmount} />
+                          <MoneyCell value={member.mealRate} />
+                          <MoneyCell value={member.mealCost} />
                           <td>{formatRice(member.riceConsumed)}</td>
                           <td>{formatRice(member.riceDeposited)}</td>
                           <td className={member.riceBalance < 0 ? styles.negative : styles.positive}>{formatRice(member.riceBalance)}</td>
-                          <td>{formatMoney(member.mealDeposit)}</td>
-                          <td className={member.mealBalance < 0 ? styles.negative : styles.positive}>{formatMoney(member.mealBalance)}</td>
-                          <td className={styles.basicPayment}>{formatMoney(member.basicPayment)}</td>
+                          <MoneyCell value={member.mealDeposit} />
+                          <MoneyCell
+                            value={member.mealBalance}
+                            className={member.mealBalance < 0 ? styles.negative : styles.positive}
+                          />
+                          <MoneyCell
+                            value={member.basicPayment}
+                            className={styles.basicPayment}
+                            wholeTaka
+                          />
                         </motion.tr>
                       ))}
                     </AnimatePresence>
@@ -273,6 +326,7 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
                 : "Publish Overview"}
         </motion.button>
       </footer>
+      <div className={styles.printFooter}>{window.location.href}</div>
     </section>
   );
 }

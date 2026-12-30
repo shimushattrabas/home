@@ -17,6 +17,7 @@ export const getNextMonthBillingController = async (req, res) => {
     const data = await getNextMonthBilling({
       account: req.account,
       billingMonth: req.query.month,
+      managerMonth: req.query.managerMonth,
     });
     return res.status(200).json(data);
   } catch (error) {
@@ -31,6 +32,7 @@ export const saveNextMonthBillingController = async (req, res) => {
       billingMonth: req.body?.billingMonth,
       records: req.body?.records,
       gasDistribution: req.body?.gasDistribution,
+      managerMonth: req.body?.managerMonth,
     });
     return res.status(200).json(result);
   } catch (error) {

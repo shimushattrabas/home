@@ -46,7 +46,15 @@ const normalizeRows = (rows, fallback) => {
   }));
 };
 
-function WeeklySetupPage({ mode, onBack, isDemoPreview = false }) {
+function WeeklySetupPage({
+  mode,
+  onBack,
+  isDemoPreview = false,
+  settingsApiBase = "/api/member/meal-settings",
+  memberName = "",
+  backLabel = "Back to Settings",
+  enabled = true,
+}) {
   const isMealSetup = mode === "meal";
   const [saved, setSaved] = useState({
     weeklyMeals: defaultMealRows(),
@@ -76,8 +84,13 @@ function WeeklySetupPage({ mode, onBack, isDemoPreview = false }) {
       setError("Sign in to view and save your weekly meal preferences.");
       return () => { active = false; };
     }
+    if (!enabled) {
+      setLoading(false);
+      setError("You can only manage setup for members in your assigned block.");
+      return () => { active = false; };
+    }
 
-    apiRequest("/api/member/meal-settings")
+    apiRequest(settingsApiBase)
       .then((data) => {
         if (!active) return;
         const next = {
@@ -95,7 +108,7 @@ function WeeklySetupPage({ mode, onBack, isDemoPreview = false }) {
       });
 
     return () => { active = false; };
-  }, [isDemoPreview]);
+  }, [enabled, isDemoPreview, settingsApiBase]);
 
   useEffect(() => {
     if (!editing || !isDirty) return undefined;
@@ -142,7 +155,7 @@ function WeeklySetupPage({ mode, onBack, isDemoPreview = false }) {
     setError("");
     setNotice("");
     try {
-      const data = await apiRequest("/api/member/meal-settings", {
+      const data = await apiRequest(settingsApiBase, {
         method: "PUT",
         body: {
           weeklyMeals: isMealSetup ? draft.weeklyMeals : saved.weeklyMeals,
@@ -175,12 +188,14 @@ function WeeklySetupPage({ mode, onBack, isDemoPreview = false }) {
       <header className={styles.header}>
         <button type="button" className={styles.backButton} onClick={handleBack}>
           <ArrowLeft size={16} />
-          Back to Settings
+          {backLabel}
         </button>
         <div className={styles.headingRow}>
           <span className={styles.headingIcon}>{isMealSetup ? <Check size={21} /> : <Wheat size={21} />}</span>
           <div className={styles.headingCopy}>
-            <span className={styles.eyebrow}>PERSONAL MEAL PREFERENCES</span>
+            <span className={styles.eyebrow}>
+              {memberName ? `${memberName.toUpperCase()} · MEAL PREFERENCES` : "PERSONAL MEAL PREFERENCES"}
+            </span>
             <h2>{isMealSetup ? "Daily Meal Setup" : "Daily Rice Setup"}</h2>
             <p>
               {isMealSetup
@@ -188,7 +203,7 @@ function WeeklySetupPage({ mode, onBack, isDemoPreview = false }) {
                 : "Set your usual rice quantity for each meal and weekday."}
             </p>
           </div>
-          {!loading && !isDemoPreview && !editing && (
+          {!loading && !isDemoPreview && enabled && !editing && (
             <button type="button" className={styles.editButton} onClick={beginEdit}>
               <Edit3 size={15} />
               Edit

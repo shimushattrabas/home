@@ -16,7 +16,10 @@ const respondWithError = (res, error, fallbackMessage) => {
 
 export const getMonthlyBasicOverviewController = async (req, res) => {
   try {
-    const data = await getMonthlyBasicOverview({ account: req.account });
+    const data = await getMonthlyBasicOverview({
+      account: req.account,
+      sourceMonth: req.query.month,
+    });
     return res.status(200).json(data);
   } catch (error) {
     return respondWithError(res, error, "Unable to load monthly basic overview");
@@ -25,7 +28,10 @@ export const getMonthlyBasicOverviewController = async (req, res) => {
 
 export const publishMonthlyBasicOverviewController = async (req, res) => {
   try {
-    const data = await publishMonthlyBasicOverview({ account: req.account });
+    const data = await publishMonthlyBasicOverview({
+      account: req.account,
+      sourceMonth: req.query.month,
+    });
     return res.status(200).json(data);
   } catch (error) {
     return respondWithError(res, error, "Unable to publish monthly basic overview");
