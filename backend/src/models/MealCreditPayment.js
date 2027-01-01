@@ -15,6 +15,12 @@ const mealCreditPaymentSchema = new mongoose.Schema(
       trim: true,
       match: /^\d{4}-\d{2}-\d{2}$/,
     },
+    managerMonth: {
+      type: String,
+      trim: true,
+      match: /^\d{4}-(0[1-9]|1[0-2])$/,
+      default: null,
+    },
     amount: {
       type: Number,
       required: true,
@@ -52,6 +58,7 @@ mealCreditPaymentSchema.index(
   { unique: true }
 );
 mealCreditPaymentSchema.index({ isDemo: 1, category: 1, date: -1, createdAt: -1 });
+mealCreditPaymentSchema.index({ isDemo: 1, managerMonth: 1, category: 1 });
 mealCreditPaymentSchema.index({ market: 1, isDemo: 1 });
 
 export default mongoose.model("MealCreditPayment", mealCreditPaymentSchema);

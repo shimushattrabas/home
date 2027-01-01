@@ -141,7 +141,10 @@ export const removeManagerMealMarket = async (req, res) => {
 
 export const getManagerMealCreditPayments = async (req, res) => {
   try {
-    const data = await getManagerMealCreditPaymentDashboard({ account: req.account });
+    const data = await getManagerMealCreditPaymentDashboard({
+      account: req.account,
+      month: req.query.month,
+    });
     return res.status(200).json({ success: true, ...data });
   } catch (error) {
     return handleExpenseError(res, error, "Unable to load credit payments");
@@ -153,6 +156,7 @@ export const addManagerMealCreditPayment = async (req, res) => {
     const result = await createManagerMealCreditPayment({
       account: req.account,
       payment: req.body,
+      managerMonth: req.query.month || req.body?.managerMonth,
       idempotencyKey: req.body?.idempotencyKey,
     });
     const payment = result.payment;

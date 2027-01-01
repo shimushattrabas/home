@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { apiRequest, clearToken, getToken } from "../api/client";
+import { waitForBackend } from "../utils/backendStartup";
 import Dashboard from "./Member_Dashboard";
 import "../css/Manager_Dashboard.css";
 
@@ -25,6 +26,7 @@ function ManagerDashboard() {
       }
 
       try {
+        await waitForBackend();
         // Role comes from the authenticated backend session, never local state.
         const data = await apiRequest("/api/auth/me");
         if (!active) return;

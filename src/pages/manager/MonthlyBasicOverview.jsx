@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, CheckCircle2, FileDown, LockKeyhole, Megaphone, ShieldAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  FileDown,
+  LockKeyhole,
+  Megaphone,
+  ReceiptText,
+  ShieldAlert,
+} from "lucide-react";
 
 import { apiRequest } from "../../api/client";
 import profileFallback from "../../assets/profile.png";
@@ -63,7 +71,12 @@ function MoneyCell({ value, className, wholeTaka = false }) {
   );
 }
 
-function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
+function MonthlyBasicOverview({
+  apiBase = "/api/manager",
+  managerMonths = [],
+  selectedManagerMonth = "",
+  onBack,
+}) {
   const reduceMotion = useReducedMotion();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -71,7 +84,9 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [blockFilter, setBlockFilter] = useState("all");
-  const selectedMonth = new URLSearchParams(window.location.search).get("month") || "";
+  const [selectedMonth, setSelectedMonth] = useState(
+    new URLSearchParams(window.location.search).get("month") || selectedManagerMonth
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -152,6 +167,26 @@ function MonthlyBasicOverview({ apiBase = "/api/manager", onBack }) {
           </button>
         </div>
       </header>
+
+      {managerMonths.length > 1 && (
+        <section className={styles.monthList} aria-label="Manager month previews">
+          {managerMonths.map((month) => (
+            <button
+              type="button"
+              className={`${styles.monthCard} ${selectedMonth === month ? styles.selectedMonthCard : ""}`}
+              key={month}
+              aria-pressed={selectedMonth === month}
+              onClick={() => setSelectedMonth(month)}
+            >
+              <span className={styles.monthIcon}><ReceiptText size={20} /></span>
+              <span className={styles.monthText}>
+                <strong>{formatMonth(month)} Monthly Basic Preview</strong>
+                <small>Review the {formatMonth(month)} manager-month calculation</small>
+              </span>
+            </button>
+          ))}
+        </section>
+      )}
 
       <section className={`${styles.formulaCard} ${data?.canPublish ? styles.ready : styles.waiting}`}>
         <div className={styles.formulaIcon}>

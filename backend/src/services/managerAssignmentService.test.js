@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  activateDueAssignments,
   createManagerAssignment,
   replaceManagerAssignment,
   resolveManagerAssignmentContext,
@@ -17,6 +18,7 @@ const NOW = new Date("2026-12-21T10:00:00.000Z");
 const ADMIN = { _id: ADMIN_ID, role: "admin" };
 
 const matches = (record, filter) => Object.entries(filter).every(([key, value]) => {
+  if (key === "$or") return value.some((condition) => matches(record, condition));
   if (key === "_id") {
     if (value?.$nin) return !value.$nin.some((id) => String(id) === String(record._id));
     if (value?.$ne) return String(record._id) !== String(value.$ne);
@@ -78,15 +80,26 @@ const makeModels = () => {
   const assignments = [];
   let nextId = 100;
   const AccountModel = {
+    findById(id) {
+      return makeQuery(() => accounts.find((account) => String(account._id) === String(id)) || null);
+    },
     findOne(filter) {
       return makeQuery(() => accounts.find((account) => matches(account, filter)) || null);
     },
     find(filter) {
       return makeQuery(() => accounts.filter((account) => matches(account, filter)));
     },
+    async updateOne(filter, update) {
+      const account = accounts.find((item) => matches(item, filter));
+      if (account && update.$set) Object.assign(account, update.$set);
+      return { matchedCount: account ? 1 : 0 };
+    },
   };
   const AssignmentModel = {
     distinct: async () => [...new Set(assignments.map((item) => item.account))],
+    find(filter) {
+      return makeQuery(() => assignments.filter((assignment) => matches(assignment, filter)));
+    },
     exists(filter) {
       return makeExistsQuery(() => assignments.some((item) => matches(item, filter)) || null);
     },
@@ -311,6 +324,36 @@ test("manager context uses the role assigned to the current month", async () => 
 
   assert.equal(currentMonthContext.managerType, "main");
   assert.equal(nextMonthContext.managerType, "sub");
+});
+
+test("a previous month's unsettled assignment does not block the new month's manager", async () => {
+  const models = makeModels();
+  models.assignments.push(
+    {
+      _id: "000000000000000000000090",
+      account: ACCOUNT_A,
+      startMonth: "2026-12",
+      endMonth: "2026-12",
+      block: "A",
+      activatedAt: new Date("2026-12-01T00:00:00.000Z"),
+      settledAt: null,
+    },
+    {
+      _id: "000000000000000000000091",
+      account: ACCOUNT_C,
+      startMonth: "2027-01",
+      endMonth: "2027-01",
+      block: "A",
+      activatedAt: null,
+      settledAt: null,
+    }
+  );
+
+  await activateDueAssignments(new Date("2027-01-15T10:00:00.000Z"), withModels(models));
+
+  assert.equal(models.assignments[0].settledAt, null);
+  assert.ok(models.assignments[1].activatedAt);
+  assert.equal(models.accounts.find((account) => account._id === ACCOUNT_C).role, "manager");
 });
 
 test("replaces a block assignment without deleting its original history", async () => {

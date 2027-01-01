@@ -69,7 +69,7 @@ function PersonAvatar({ person, className }) {
   );
 }
 
-function ManagerManagement({ onBack }) {
+function ManagerManagement({ onBack, onAssignmentSaved }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -246,6 +246,13 @@ function ManagerManagement({ onBack }) {
         `${selectedPerson.name} is ${savedStatus.toLowerCase()} as ${selectedManagerType === "sub" ? "Sub" : "Main"} Manager for Block ${selectedBlock} in ${formatMonth(startMonth)}${result.assignment.extended ? " (consecutive assignment extended)" : ""}.`
       );
       await loadData();
+      try {
+        await onAssignmentSaved?.();
+      } catch (refreshError) {
+        setNotice(
+          `Manager assignment saved, but dashboard access could not be refreshed. Reload the page. ${refreshError?.message || ""}`
+        );
+      }
     } catch (err) {
       setFormError(err?.data?.message || err.message || "Unable to save this manager assignment.");
       setReviewing(false);

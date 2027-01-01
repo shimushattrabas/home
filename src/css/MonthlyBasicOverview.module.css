@@ -138,6 +138,10 @@
   border-color: var(--dash-primary, #32834e);
   transform: translateY(-1px);
 }
+.selectedMonthCard {
+  border-color: var(--dash-primary, #32834e);
+  background: var(--dash-status-success-bg, #e7f5ec);
+}
 .monthIcon {
   display: grid;
   place-items: center;

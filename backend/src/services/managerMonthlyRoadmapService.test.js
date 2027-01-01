@@ -24,7 +24,13 @@ const makeQuery = (getValue) => {
   return query;
 };
 
-const createModels = ({ allPaymentsCollected = true, completeBilling = true } = {}) => {
+const createModels = ({
+  allPaymentsCollected = true,
+  completeBilling = true,
+  creditExpenses = [],
+  creditMarkets = [],
+  creditPayments = [],
+} = {}) => {
   const state = {
     account: { _id: ACCOUNT_ID, role: "manager", managedBlocks: ["A"] },
     assignment: {
@@ -52,6 +58,9 @@ const createModels = ({ allPaymentsCollected = true, completeBilling = true } = 
         { member: MEMBER_B, block: "B", basicPayment: 80 },
       ],
     },
+    creditExpenses,
+    creditMarkets,
+    creditPayments,
   };
   const AccountModel = {
     async updateOne(filter, update) {
@@ -64,6 +73,16 @@ const createModels = ({ allPaymentsCollected = true, completeBilling = true } = 
     },
   };
   const AssignmentModel = {
+    find(filter) {
+      return makeQuery(() => (
+        state.assignment &&
+        state.assignment.settledAt == null &&
+        state.assignment.block === filter.block &&
+        state.assignment.startMonth <= filter.startMonth.$lte
+          ? [state.assignment]
+          : []
+      ));
+    },
     findOne(filter) {
       return makeQuery(() => {
         if (filter.account) {
@@ -125,6 +144,21 @@ const createModels = ({ allPaymentsCollected = true, completeBilling = true } = 
       ));
     },
   };
+  const ExpenseModel = {
+    find() {
+      return makeQuery(() => state.creditExpenses);
+    },
+  };
+  const MarketModel = {
+    find() {
+      return makeQuery(() => state.creditMarkets);
+    },
+  };
+  const CreditPaymentModel = {
+    find() {
+      return makeQuery(() => state.creditPayments);
+    },
+  };
   const emptyListModel = {
     find() {
       return {
@@ -146,6 +180,9 @@ const createModels = ({ allPaymentsCollected = true, completeBilling = true } = 
     UserModel,
     BillingModel,
     CollectionModel,
+    ExpenseModel,
+    MarketModel,
+    CreditPaymentModel,
     MealCheckInModel: emptyListModel,
     RiceContributionModel: emptyListModel,
     startSession,
@@ -167,6 +204,9 @@ const modelsAsParams = (models) => ({
   UserModel: models.UserModel,
   BillingModel: models.BillingModel,
   CollectionModel: models.CollectionModel,
+  ExpenseModel: models.ExpenseModel,
+  MarketModel: models.MarketModel,
+  CreditPaymentModel: models.CreditPaymentModel,
   MealCheckInModel: models.MealCheckInModel,
   RiceContributionModel: models.RiceContributionModel,
   startSession: models.startSession,
@@ -181,7 +221,7 @@ test("roadmap completes only when next billing, publication and all collections 
   });
   assert.equal(complete.managerMonth, "2026-12");
   assert.equal(complete.billingMonth, "2027-01");
-  assert.equal(complete.tasks.length, 3);
+  assert.equal(complete.tasks.length, 4);
   assert.equal(complete.canRetire, true);
 
   const incompleteModels = createModels({ allPaymentsCollected: false });
@@ -209,8 +249,8 @@ test("roadmap includes a task list for every consecutive assigned month", async 
     result.monthlyRoadmaps.map((month) => month.managerMonth),
     ["2026-12", "2027-01"]
   );
-  assert.equal(result.monthlyRoadmaps[0].tasks.length, 3);
-  assert.equal(result.monthlyRoadmaps[1].tasks.length, 3);
+  assert.equal(result.monthlyRoadmaps[0].tasks.length, 4);
+  assert.equal(result.monthlyRoadmaps[1].tasks.length, 4);
 });
 
 test("roadmap tasks and manager type follow each assigned month's Main/Sub role", async () => {
@@ -288,6 +328,59 @@ test("cannot retire until all payments are collected", async () => {
   );
   assert.equal(models.state.report.lockedAt, null);
   assert.equal(models.state.assignment.settledAt, null);
+});
+
+test("cannot close a manager month until that month's market credit is settled", async () => {
+  const models = createModels({
+    creditExpenses: [{
+      category: "raw-market",
+      creditAmount: 45,
+      date: "2026-12-20",
+    }],
+  });
+  const roadmap = await getManagerMonthlyRoadmap({
+    account: manager(),
+    now: NOW,
+    ...modelsAsParams(models),
+  });
+  const creditTask = roadmap.tasks.find((task) => task.id === "settle-credit-payment");
+
+  assert.equal(creditTask.completed, false);
+  assert.equal(creditTask.outstanding, 45);
+  assert.equal(roadmap.canCloseMonth, false);
+  await assert.rejects(
+    retireManagerForMonth({
+      account: manager(),
+      now: NOW,
+      ...modelsAsParams(models),
+    }),
+    { statusCode: 409 }
+  );
+
+  const settledModels = createModels({
+    creditExpenses: [{
+      category: "raw-market",
+      creditAmount: 45,
+      date: "2026-12-20",
+    }],
+    creditPayments: [{
+      category: "raw-market",
+      date: "2027-01-03",
+      managerMonth: "2026-12",
+      amount: 45,
+      isDemo: false,
+    }],
+  });
+  const settledRoadmap = await getManagerMonthlyRoadmap({
+    account: manager(),
+    now: NOW,
+    ...modelsAsParams(settledModels),
+  });
+  assert.equal(
+    settledRoadmap.tasks.find((task) => task.id === "settle-credit-payment").completed,
+    true
+  );
+  assert.equal(settledRoadmap.canCloseMonth, true);
 });
 
 test("a manager cannot retire another publisher's monthly bill", async () => {

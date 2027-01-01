@@ -16,7 +16,10 @@ const respondWithError = (res, error, fallbackMessage) => {
 
 export const getManagerMealCheckIns = async (req, res) => {
   try {
-    const checkIns = await getPendingMealCheckIns({ account: req.account });
+    const checkIns = await getPendingMealCheckIns({
+      account: req.account,
+      managerMonth: req.query.month,
+    });
     return res.status(200).json({ success: true, checkIns });
   } catch (error) {
     return respondWithError(res, error, "Unable to load pending meal check-ins");
@@ -28,6 +31,7 @@ export const getManagerMealCheckIn = async (req, res) => {
     const checkIn = await getMealCheckInDetails({
       account: req.account,
       id: req.params.id,
+      managerMonth: req.query.month,
     });
     return res.status(200).json({ success: true, checkIn });
   } catch (error) {
@@ -40,6 +44,7 @@ export const updateManagerMealCheckIn = async (req, res) => {
     const checkIn = await updateMealCheckIn({
       account: req.account,
       id: req.params.id,
+      managerMonth: req.query.month,
       entries: req.body?.entries,
       updatedAt: req.body?.updatedAt,
     });
@@ -54,6 +59,7 @@ export const confirmManagerMealCheckIn = async (req, res) => {
     const result = await confirmMealCheckIn({
       account: req.account,
       id: req.params.id,
+      managerMonth: req.query.month,
     });
     return res.status(200).json({ success: true, ...result });
   } catch (error) {

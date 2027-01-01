@@ -49,13 +49,14 @@ function SummaryCard({ label, value, Icon, tone }) {
   );
 }
 
-function PaymentForm({ category, remaining, markets, saving, error, onCancel, onSave }) {
+function PaymentForm({ category, managerMonth, remaining, markets, saving, error, onCancel, onSave }) {
   const [date, setDate] = useState(getDateKeyInTimeZone());
   const [amount, setAmount] = useState("");
   const [marketId, setMarketId] = useState("");
   const [idempotencyKey] = useState(createRequestKey);
   const marketOptions = markets.filter((market) => (
-    (market.categories?.[category.id]?.totalCredit || 0) > 0
+    (!managerMonth || market.date?.startsWith(`${managerMonth}-`)) &&
+    (market.categories?.[category.id]?.credit || 0) > 0
   ));
   const afterPayment = Math.max(0, Number(remaining) - (Number(amount) || 0));
 
@@ -63,6 +64,7 @@ function PaymentForm({ category, remaining, markets, saving, error, onCancel, on
     event.preventDefault();
     onSave({
       category: category.id,
+      managerMonth,
       date,
       amount,
       marketId: marketId || undefined,
@@ -132,7 +134,12 @@ function PaymentForm({ category, remaining, markets, saving, error, onCancel, on
   );
 }
 
-function ManagerCreditPayments({ apiBase = "/api/manager", onBack }) {
+function ManagerCreditPayments({
+  apiBase = "/api/manager",
+  managerMonth = "",
+  managerClosed = false,
+  onBack,
+}) {
   const [dashboard, setDashboard] = useState(null);
   const [markets, setMarkets] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -141,16 +148,25 @@ function ManagerCreditPayments({ apiBase = "/api/manager", onBack }) {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const monthQuery = managerMonth ? `?month=${encodeURIComponent(managerMonth)}` : "";
 
   const loadData = useCallback(async () => {
     const [creditData, expenseData] = await Promise.all([
-      apiRequest(`${apiBase}/credit-payments`),
+      apiRequest(`${apiBase}/credit-payments${monthQuery}`),
       apiRequest(`${apiBase}/meal-expenses`),
     ]);
     setDashboard(creditData);
     setMarkets(expenseData.markets || []);
     setLoadError("");
-  }, [apiBase]);
+  }, [apiBase, monthQuery]);
+
+  const selectedMonthLabel = managerMonth
+    ? new Date(`${managerMonth}-01T00:00:00.000Z`).toLocaleString("en-US", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    })
+    : "";
 
   useEffect(() => {
     let active = true;
@@ -180,7 +196,7 @@ function ManagerCreditPayments({ apiBase = "/api/manager", onBack }) {
     setFormError("");
     setNotice("");
     try {
-      await apiRequest(`${apiBase}/credit-payments`, {
+      await apiRequest(`${apiBase}/credit-payments${monthQuery}`, {
         method: "POST",
         body: payment,
       });
@@ -220,7 +236,11 @@ function ManagerCreditPayments({ apiBase = "/api/manager", onBack }) {
         <div className={styles.headingCopy}>
           <span className={styles.eyebrow}>MEAL FINANCES</span>
           <h1>Credit Payments <span>/ বাকি পরিশোধ</span></h1>
-          <p>Record payments against outstanding market credit.</p>
+          <p>
+            {selectedMonthLabel
+              ? `Credit activity assigned to ${selectedMonthLabel}. Payments may be recorded on the actual payment date.`
+              : "Record payments against outstanding market credit."}
+          </p>
         </div>
         <button type="button" className={styles.backButton} onClick={onBack}>
           <ArrowLeft size={16} />
@@ -252,7 +272,9 @@ function ManagerCreditPayments({ apiBase = "/api/manager", onBack }) {
         />
       </section>
       <p className={styles.balanceNote}>
-        Payments reduce outstanding credit and meal balance by the amount paid. Original market purchases remain unchanged.
+        {managerClosed
+          ? "This manager month is closed. Credit data is read-only."
+          : "Payments reduce outstanding credit and meal balance by the amount paid. Original market purchases remain unchanged."}
       </p>
 
       <section className={styles.categoryGrid} aria-label="Outstanding credit by category">
@@ -272,7 +294,7 @@ function ManagerCreditPayments({ apiBase = "/api/manager", onBack }) {
                   className={styles.addButton}
                   aria-label={`Add ${category.label} credit payment`}
                   aria-expanded={isOpen}
-                  disabled={saving || !Number(totals?.remaining)}
+                  disabled={managerClosed || saving || !Number(totals?.remaining)}
                   onClick={() => (isOpen ? closeForm() : openForm(category.id))}
                 >
                   {isOpen ? <X size={18} /> : <Plus size={18} />}
@@ -296,6 +318,7 @@ function ManagerCreditPayments({ apiBase = "/api/manager", onBack }) {
                 <PaymentForm
                   key={category.id}
                   category={category}
+                  managerMonth={managerMonth}
                   remaining={totals?.remaining || 0}
                   markets={markets}
                   saving={saving}

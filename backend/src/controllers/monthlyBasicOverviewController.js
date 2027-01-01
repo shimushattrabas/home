@@ -6,11 +6,13 @@ import {
 } from "../services/monthlyBasicOverviewService.js";
 
 const respondWithError = (res, error, fallbackMessage) => {
-  console.error(`${fallbackMessage}:`, error.message);
+  console.error(`${fallbackMessage}:`, error);
   const status = error.statusCode || 500;
   return res.status(status).json({
     success: false,
-    message: status === 500 ? fallbackMessage : error.message,
+    message: status === 500 && process.env.NODE_ENV === "production"
+      ? fallbackMessage
+      : error.message || fallbackMessage,
   });
 };
 

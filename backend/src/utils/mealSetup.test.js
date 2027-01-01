@@ -592,6 +592,11 @@ test("manager check-in access is limited to assigned blocks", () => {
     user: { block: "B" },
   }), ["B"]);
   assert.deepEqual(getAuthorizedBlocks({ role: "admin" }), ["A", "B"]);
+  assert.deepEqual(getAuthorizedBlocks({
+    role: "admin",
+    managerAssignmentBlock: "A",
+    managedBlocks: ["A", "B"],
+  }), ["A"]);
   assert.throws(
     () => getAuthorizedBlocks({ role: "member", user: { block: "A" } }),
     (error) => error.statusCode === 403

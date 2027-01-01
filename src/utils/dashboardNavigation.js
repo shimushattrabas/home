@@ -1,3 +1,12 @@
+export const getDashboardNavigationTarget = (path, currentSearch = "") => {
+  const destination = new URL(path, "http://dashboard.local");
+  return {
+    pathname: destination.pathname,
+    search: destination.search || currentSearch,
+    hash: destination.hash,
+  };
+};
+
 export const getDashboardNavigationDirection = ({
   fromPath,
   toPath,

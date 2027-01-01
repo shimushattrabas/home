@@ -62,6 +62,13 @@ const formatDate = (dateKey) => {
   });
 };
 
+const formatMonth = (month) => {
+  if (!month) return "";
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1, 1))
+    .toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+};
+
 const formatQuantity = (value) => Number(value || 0).toLocaleString("en", {
   maximumFractionDigits: 4,
 });
@@ -85,7 +92,7 @@ const getTotals = (entries, key) => entries.reduce((totals, entry) => {
   return totals;
 }, { members: 0, mealCount: 0, riceCount: 0, guestMealCount: 0, guestRiceCount: 0 });
 
-function ManagerCheckIns({ onBack }) {
+function ManagerCheckIns({ managerMonth = "", managerClosed = false, onBack }) {
   const [checkIns, setCheckIns] = useState([]);
   const [active, setActive] = useState(null);
   const [draftEntries, setDraftEntries] = useState([]);
@@ -101,14 +108,17 @@ function ManagerCheckIns({ onBack }) {
     setLoading(true);
     setError("");
     try {
-      const data = await apiRequest("/api/manager/check-ins");
+      const monthQuery = managerMonth ? `?month=${encodeURIComponent(managerMonth)}` : "";
+      const data = await apiRequest(`/api/manager/check-ins${monthQuery}`);
       setCheckIns(data.checkIns || []);
     } catch (err) {
       setError(err?.data?.message || err.message || "Unable to load pending check-ins.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [managerMonth]);
+
+  const monthQuery = managerMonth ? `?month=${encodeURIComponent(managerMonth)}` : "";
 
   useEffect(() => {
     loadCheckIns();
@@ -153,7 +163,7 @@ function ManagerCheckIns({ onBack }) {
     setError("");
     setNotice("");
     try {
-      const data = await apiRequest(`/api/manager/check-ins/${id}`);
+      const data = await apiRequest(`/api/manager/check-ins/${id}${monthQuery}`);
       setActive(data.checkIn);
       setDraftEntries([...data.checkIn.entries].sort((a, b) => {
         const aTime = a.requestCreatedAt ? new Date(a.requestCreatedAt).getTime() : 0;
@@ -191,7 +201,7 @@ function ManagerCheckIns({ onBack }) {
     setError("");
     setNotice("");
     try {
-      const data = await apiRequest(`/api/manager/check-ins/${active.id}`, {
+      const data = await apiRequest(`/api/manager/check-ins/${active.id}${monthQuery}`, {
         method: "PUT",
         body: {
           updatedAt: active.updatedAt,
@@ -215,7 +225,7 @@ function ManagerCheckIns({ onBack }) {
     setError("");
     setNotice("");
     try {
-      await apiRequest(`/api/manager/check-ins/${active.id}/confirm`, { method: "POST" });
+      await apiRequest(`/api/manager/check-ins/${active.id}/confirm${monthQuery}`, { method: "POST" });
       setCheckIns((current) => current.filter((item) => item.id !== active.id));
       setActive(null);
       setDraftEntries([]);
@@ -234,7 +244,7 @@ function ManagerCheckIns({ onBack }) {
     setError("");
     setNotice("");
     try {
-      await apiRequest(`/api/manager/check-ins/${checkIn.id}/confirm`, { method: "POST" });
+      await apiRequest(`/api/manager/check-ins/${checkIn.id}/confirm${monthQuery}`, { method: "POST" });
       setCheckIns((current) => current.filter((item) => item.id !== checkIn.id));
       setNotice(`${getCheckInTitle(checkIn)} confirmed.`);
     } catch (err) {
@@ -263,8 +273,12 @@ function ManagerCheckIns({ onBack }) {
             <span className={styles.eyebrow}>MANAGER WORKSPACE</span>
             <h1>Meal Check-ins</h1>
             <p>
-              Review requests and confirm actual meals served. Breakfast opens after 8:30 AM,
-              lunch after 12:30 PM, and dinner after 6:00 PM (Asia/Dhaka).
+              {managerMonth
+                ? managerClosed
+                  ? `Showing read-only check-ins for closed month ${formatMonth(managerMonth)}.`
+                  : `Review pending check-ins from ${formatMonth(managerMonth)} and confirm actual meals served.`
+                : "Review requests and confirm actual meals served."}
+              {" "}Breakfast opens after 8:30 AM, lunch after 12:30 PM, and dinner after 6:00 PM (Asia/Dhaka).
             </p>
           </div>
           <div className={styles.headingActions}>
@@ -341,14 +355,20 @@ function ManagerCheckIns({ onBack }) {
                       disabled={Boolean(loadingDetailId) || confirmingId === checkIn.id}
                     >
                       <Edit3 size={14} />
-                      {detailLoading ? "Loading…" : expanded ? "Close details" : "Edit Data"}
+                      {detailLoading
+                        ? "Loading…"
+                        : expanded
+                          ? "Close details"
+                          : managerClosed
+                            ? "View details"
+                            : "Edit Data"}
                     </button>
                     {!expanded && (
                       <button
                         type="button"
                         className={styles.checkInConfirmButton}
                         onClick={() => confirmFromCard(checkIn)}
-                        disabled={Boolean(confirmingId) || Boolean(active)}
+                        disabled={managerClosed || Boolean(confirmingId) || Boolean(active)}
                       >
                         <Check size={14} />
                         {confirmingId === checkIn.id ? "Confirming…" : "Confirm"}
@@ -514,7 +534,7 @@ function ManagerCheckIns({ onBack }) {
                           type="button"
                           className={styles.saveButton}
                           onClick={saveChanges}
-                          disabled={!isDirty || !actualValuesValid || saving || confirming}
+                          disabled={managerClosed || !isDirty || !actualValuesValid || saving || confirming}
                         >
                           <Save size={15} />
                           {saving ? "Saving…" : "Save corrections"}
@@ -523,7 +543,7 @@ function ManagerCheckIns({ onBack }) {
                           type="button"
                           className={styles.confirmButton}
                           onClick={confirmCheckIn}
-                          disabled={isDirty || !actualValuesValid || saving || confirming}
+                          disabled={managerClosed || isDirty || !actualValuesValid || saving || confirming}
                         >
                           <Check size={15} />
                           {confirming ? "Confirming…" : "Confirm check-in"}

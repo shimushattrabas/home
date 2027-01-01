@@ -4,6 +4,9 @@ import Account from "../models/Account.js";
 import ManagerAssignment from "../models/ManagerAssignment.js";
 import MonthlyBasicOverview from "../models/MonthlyBasicOverview.js";
 import MonthlyBasicPaymentCollection from "../models/MonthlyBasicPaymentCollection.js";
+import MealCreditPayment from "../models/MealCreditPayment.js";
+import MealExpense from "../models/MealExpense.js";
+import MealMarket from "../models/MealMarket.js";
 import NextMonthBilling from "../models/NextMonthBilling.js";
 import MealCheckIn from "../models/MealCheckIn.js";
 import RiceContribution from "../models/RiceContribution.js";
@@ -12,6 +15,7 @@ import { activateDueAssignments } from "./managerAssignmentService.js";
 import { getCurrentManagerMonth } from "../utils/managerAssignmentRules.js";
 import { hasManagerAccess } from "../utils/managerAccess.js";
 import { getDaysInCalendarMonth } from "../utils/date.js";
+import { getMealCreditPaymentSummary } from "./managerMealCreditPaymentService.js";
 
 const BLOCKS = ["A", "B"];
 
@@ -80,9 +84,12 @@ const buildRoadmap = async ({
   BillingModel,
   OverviewModel,
   CollectionModel,
+  ExpenseModel,
+  MarketModel,
+  CreditPaymentModel,
+  session,
   MealCheckInModel = MealCheckIn,
   RiceContributionModel = RiceContribution,
-  session,
 }) => {
   ensureManagerAccess(account);
   const currentMonth = getCurrentManagerMonth(now);
@@ -103,6 +110,14 @@ const buildRoadmap = async ({
   }
   const billingMonth = nextMonthOf(managerMonth);
   const isDemo = Boolean(account.isDemo);
+  const creditSummary = await getMealCreditPaymentSummary({
+    isDemo,
+    month: managerMonth,
+    ExpenseModel,
+    MarketModel,
+    PaymentModel: CreditPaymentModel,
+    session,
+  });
   const managerType = getAssignmentManagerType(
     assignment,
     managerMonth,
@@ -239,6 +254,13 @@ const buildRoadmap = async ({
         totalCount: reportMembers.length,
         outstanding: subOutstandingMinor / 100,
       },
+      {
+        id: "settle-credit-payment",
+        title: `Settle ${managerMonth} market credit`,
+        description: "Pay this month's outstanding meal-market credit before closing the manager account.",
+        completed: creditSummary.totalOutstanding === 0,
+        outstanding: creditSummary.totalOutstanding,
+      },
     ];
   } else {
     tasks = [
@@ -270,6 +292,13 @@ const buildRoadmap = async ({
       completedCount: paidMemberCount,
       totalCount: reportPublishedByManager ? taskMembers.length : activeMembers.length,
       outstanding: outstandingMinor / 100,
+    },
+    {
+      id: "settle-credit-payment",
+      title: `Settle ${managerMonth} market credit`,
+      description: "Pay this month's outstanding meal-market credit before closing the manager account.",
+      completed: creditSummary.totalOutstanding === 0,
+      outstanding: creditSummary.totalOutstanding,
     },
     ];
   }
@@ -313,6 +342,9 @@ export const getManagerMonthlyRoadmap = async ({
   BillingModel = NextMonthBilling,
   OverviewModel = MonthlyBasicOverview,
   CollectionModel = MonthlyBasicPaymentCollection,
+  ExpenseModel = MealExpense,
+  MarketModel = MealMarket,
+  CreditPaymentModel = MealCreditPayment,
   MealCheckInModel = MealCheckIn,
   RiceContributionModel = RiceContribution,
 }) => {
@@ -324,6 +356,9 @@ export const getManagerMonthlyRoadmap = async ({
     BillingModel,
     OverviewModel,
     CollectionModel,
+    ExpenseModel,
+    MarketModel,
+    CreditPaymentModel,
     MealCheckInModel,
     RiceContributionModel,
   };
@@ -336,6 +371,9 @@ export const getManagerMonthlyRoadmap = async ({
     BillingModel,
     OverviewModel,
     CollectionModel,
+    ExpenseModel,
+    MarketModel,
+    CreditPaymentModel,
     MealCheckInModel,
     RiceContributionModel,
   });
@@ -359,6 +397,9 @@ export const retireManagerForMonth = async ({
   BillingModel = NextMonthBilling,
   OverviewModel = MonthlyBasicOverview,
   CollectionModel = MonthlyBasicPaymentCollection,
+  ExpenseModel = MealExpense,
+  MarketModel = MealMarket,
+  CreditPaymentModel = MealCreditPayment,
   startSession = () => mongoose.startSession(),
 }) => {
   ensureManagerAccess(account);
@@ -375,6 +416,9 @@ export const retireManagerForMonth = async ({
         BillingModel,
         OverviewModel,
         CollectionModel,
+        ExpenseModel,
+        MarketModel,
+        CreditPaymentModel,
         session,
       });
       if (!roadmap.overview.canCloseMonth) {

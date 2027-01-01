@@ -2,7 +2,9 @@ import { motion } from "framer-motion";
 import {
   ArrowRight,
   BriefcaseBusiness,
+  CalendarDays,
   ClipboardCheck,
+  ChevronDown,
   CookingPot,
   CreditCard,
   FileCheck2,
@@ -61,17 +63,30 @@ function ManagerHome({
       </header>
 
       {managerMonths.length > 1 && (
-        <label className={styles.monthPicker} style={{ display: "grid", gap: 6, marginBottom: 14 }}>
-          <span>Manager month</span>
-          <select
-            value={selectedManagerMonth || managerMonths[0]}
-            onChange={(event) => onManagerMonthChange?.(event.target.value)}
-          >
-            {managerMonths.map((month) => (
-              <option key={month} value={month}>{formatManagerMonth(month)}</option>
-            ))}
-          </select>
-        </label>
+        <section className={styles.managerMonthCard} aria-label="Manager month selection">
+          <div className={styles.managerMonthIntro}>
+            <span className={styles.managerMonthIcon} aria-hidden="true">
+              <CalendarDays size={18} />
+            </span>
+            <span className={styles.managerMonthCopy}>
+              <span className={styles.managerMonthEyebrow}>ASSIGNED PERIOD</span>
+              <strong>Manager month</strong>
+              <small>Choose the month for your manager tools.</small>
+            </span>
+          </div>
+          <label className={styles.managerMonthSelect}>
+            <span className={styles.visuallyHidden}>Select manager month</span>
+            <select
+              value={selectedManagerMonth || managerMonths[0]}
+              onChange={(event) => onManagerMonthChange?.(event.target.value)}
+            >
+              {managerMonths.map((month) => (
+                <option key={month} value={month}>{formatManagerMonth(month)}</option>
+              ))}
+            </select>
+            <ChevronDown size={16} aria-hidden="true" />
+          </label>
+        </section>
       )}
 
       <div className={styles.optionList}>
@@ -135,7 +150,7 @@ function ManagerHome({
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
         </button>}
-        {!isSubManager && <button
+        <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"
           onClick={onOpenCreditPayments}
@@ -151,7 +166,7 @@ function ManagerHome({
             <small>Record payments and review outstanding market credit.</small>
           </span>
           <ArrowRight size={19} className={styles.optionArrow} />
-        </button>}
+        </button>
         {!isSubManager && <button
           className={`${styles.optionCard} ${styles.managerDashboardCard}`}
           type="button"

@@ -26,7 +26,6 @@ import RecordCards from "../components/dashboard/RecordCards";
 import ConsumptionChart from "../components/dashboard/ConsumptionChart";
 import UnderDevelopment from "../components/common/UnderDevelopment";
 import ManagerHome from "./manager/ManagerHome";
-import ManagerManagement from "./manager/ManagerManagement";
 import ManagerMealManagement from "./manager/ManagerMealManagement";
 import ManagerCheckIns from "./manager/ManagerCheckIns";
 import ManagerMealBalance from "./manager/ManagerMealBalance";
@@ -46,7 +45,11 @@ import AllMembersDirectory from "./information/AllMembersDirectory";
 import MealMarketInformation from "./information/MealMarketInformation";
 import PublishedMonthlyBasicOverview from "./information/MonthlyBasicOverview";
 import Balance from "./Balance";
-import { getDashboardNavigationDirection } from "../utils/dashboardNavigation";
+import {
+  getDashboardNavigationDirection,
+  getDashboardNavigationTarget,
+} from "../utils/dashboardNavigation";
+import { getPreferredManagerMonth } from "../utils/managerMonthSelection.js";
 
 import "../css/Member_Dashboard.css";
 import profileImage from "../assets/profile.png";
@@ -136,12 +139,12 @@ function Dashboard({
   basePath = "/dashboard",
   authAccount = null,
   hasManagerResponsibilities = false,
-  onProfileUpdated = null
+  onProfileUpdated = null,
+  onAccountRefresh = null
 }) {
   const reduceMotion = useReducedMotion();
   const isManager = mode === "manager";
   const isAdmin = mode === "admin";
-  const isSubManager = isManager && authAccount?.managerType === "sub";
   const navigation = isAdmin
     ? getAdminNavigation(hasManagerResponsibilities)
     : isManager
@@ -163,6 +166,15 @@ function Dashboard({
   const { section, action } = useParams();
 
   const requestedSection = section || "home";
+  const params = new URLSearchParams(location.search);
+  const managerMonths = authAccount?.managerMonths || [];
+  const managerClosedMonths = authAccount?.managerClosedMonths || [];
+  const managerSelectedMonth = params.get("month") || getPreferredManagerMonth(managerMonths);
+  const hasManagerWorkspace = isManager || (isAdmin && hasManagerResponsibilities);
+  const selectedManagerType = authAccount?.managerTypeByMonth?.find(
+    (entry) => entry.month === managerSelectedMonth
+  )?.managerType || authAccount?.managerType || "main";
+  const isSubManager = hasManagerWorkspace && selectedManagerType === "sub";
   // Profile and legacy settings URLs remain valid for Admin even though they
   // are no longer bottom-navigation items.
   const isAdminUtilitySection = isAdmin && (
@@ -176,7 +188,6 @@ function Dashboard({
   const isKnownMealAction = mealAction === undefined || Object.prototype.hasOwnProperty.call(MEAL_ACTIONS, mealAction);
   const MealActionComponent = mealAction && isKnownMealAction ? MEAL_ACTIONS[mealAction] : null;
 
-  const params = new URLSearchParams(location.search);
   const isDemoPreview = !isManager && !isAdmin && import.meta.env.DEV && params.get("preview") === "demo";
   const hasAccess = isDemoPreview || Boolean(dashboard);
   const currentToken = getToken();
@@ -222,8 +233,9 @@ function Dashboard({
   }, [getNavigationDirection, location.pathname]);
 
   const navigateTo = useCallback((path) => {
-    setPageDirection(getNavigationDirection(location.pathname, path));
-    navigate({ pathname: path, search: location.search });
+    const target = getDashboardNavigationTarget(path, location.search);
+    setPageDirection(getNavigationDirection(location.pathname, target.pathname));
+    navigate(target);
   }, [getNavigationDirection, location.pathname, location.search, navigate]);
 
   const navigateBackTo = useCallback((path) => {
@@ -446,9 +458,8 @@ function Dashboard({
   const isMonthlyBasicOverviewAction = managerAction === "monthly-basic-overview";
   const isMonthlyBasicPaymentCollectionAction = managerAction === "monthly-basic-payments";
   const isManagerMonthlyRoadmapAction = managerAction === "monthly-roadmap";
-  const managerSelectedMonth = params.get("month") || "";
   const withManagerMonth = (path) => (
-    isManager && managerSelectedMonth
+    hasManagerWorkspace && managerSelectedMonth
       ? `${path}?month=${encodeURIComponent(managerSelectedMonth)}`
       : path
   );
@@ -461,7 +472,7 @@ function Dashboard({
     : activeTab === "information"
     ? `information-${informationAction || "home"}`
     : activeTab === "manager"
-      ? `manager-${managerAction}`
+      ? `manager-${managerAction}-${managerSelectedMonth || "all"}`
       : activeTab === "meal-management"
         ? `meal-management-${mealManagementAction || "menu"}`
       : activeTab === "admin"
@@ -663,6 +674,8 @@ function Dashboard({
             <MonthlyBasicOverview
               key={pageKey}
               apiBase={apiBase}
+              managerMonths={managerMonths}
+              selectedManagerMonth={managerSelectedMonth}
               onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isMonthlyBasicPaymentCollectionAction ? (
@@ -693,6 +706,8 @@ function Dashboard({
             <ManagerCreditPayments
               key={pageKey}
               apiBase={apiBase}
+              managerMonth={managerSelectedMonth}
+              managerClosed={managerClosedMonths.includes(managerSelectedMonth)}
               onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isManagerMealExpensesAction ? (
@@ -707,53 +722,43 @@ function Dashboard({
               apiBase={apiBase}
               onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
-          ) : isAdmin ? (
-            <ManagerManagement
+          ) : managerAction === "menu" ? (
+            <ManagerHome
               key={pageKey}
-              action={managerAction}
-              apiBase={apiBase}
-              basePath={basePath}
-              onNavigate={navigateTo}
-              profile={profile}
-              dashboardMeta={dashboard?.meta}
+              isSubManager={isSubManager}
+              managerMonths={managerMonths}
+              selectedManagerMonth={managerSelectedMonth}
+              onManagerMonthChange={(month) => navigateTo(`${basePath}/manager/menu?month=${encodeURIComponent(month)}`)}
+              onOpenMealManagement={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-management`))}
+              onOpenCheckIns={() => navigateTo(withManagerMonth(`${basePath}/manager/check-ins`))}
+              onOpenMealBalance={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-balance`))}
+              onOpenRiceManagement={() => navigateTo(withManagerMonth(`${basePath}/manager/rice-management`))}
+              onOpenMealExpenses={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-expenses`))}
+              onOpenCreditPayments={() => navigateTo(withManagerMonth(`${basePath}/manager/credit-payments`))}
+              onOpenNextMonthBilling={() => navigateTo(withManagerMonth(`${basePath}/manager/next-month-billing`))}
+              onOpenMonthlyBasicOverview={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-basic-overview`))}
+              onOpenMonthlyBasicPayments={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-basic-payments`))}
+              onOpenMonthlyRoadmap={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-roadmap`))}
+            />
+          ) : managerAction === "check-ins" ? (
+            <ManagerCheckIns
+              key={pageKey}
+              managerMonth={managerSelectedMonth}
+              managerClosed={managerClosedMonths.includes(managerSelectedMonth)}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : (
-            managerAction === "menu" ? (
-              <ManagerHome
-                key={pageKey}
-                isSubManager={isSubManager}
-                managerMonths={authAccount?.managerMonths || []}
-                selectedManagerMonth={managerSelectedMonth}
-                onManagerMonthChange={(month) => navigateTo(`${basePath}/manager/menu?month=${encodeURIComponent(month)}`)}
-                onOpenMealManagement={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-management`))}
-                onOpenCheckIns={() => navigateTo(withManagerMonth(`${basePath}/manager/check-ins`))}
-                onOpenMealBalance={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-balance`))}
-                onOpenRiceManagement={() => navigateTo(withManagerMonth(`${basePath}/manager/rice-management`))}
-                onOpenMealExpenses={() => navigateTo(withManagerMonth(`${basePath}/manager/meal-expenses`))}
-                onOpenCreditPayments={() => navigateTo(withManagerMonth(`${basePath}/manager/credit-payments`))}
-                onOpenNextMonthBilling={() => navigateTo(withManagerMonth(`${basePath}/manager/next-month-billing`))}
-                onOpenMonthlyBasicOverview={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-basic-overview`))}
-                onOpenMonthlyBasicPayments={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-basic-payments`))}
-                onOpenMonthlyRoadmap={() => navigateTo(withManagerMonth(`${basePath}/manager/monthly-roadmap`))}
-              />
-            ) : managerAction === "check-ins" ? (
-              <ManagerCheckIns
-                key={pageKey}
-                onBack={() => navigateBackTo(`${basePath}/manager`)}
-              />
-            ) : (
-              <ManagerMealManagement
-                key={pageKey}
-                action={managerAction}
-                mealActions={MEAL_ACTIONS}
-                apiBase={apiBase}
-                personalApiBase={isAdmin ? "/api/admin" : "/api/member"}
-                sectionPath={`${basePath}/manager`}
-                landingPath={`${basePath}/manager/meal-management`}
-                onBack={() => navigateBackTo(`${basePath}/manager`)}
-                onNavigate={navigateTo}
-              />
-            )
+            <ManagerMealManagement
+              key={pageKey}
+              action={managerAction}
+              mealActions={MEAL_ACTIONS}
+              apiBase={apiBase}
+              personalApiBase={isAdmin ? "/api/admin" : "/api/member"}
+              sectionPath={`${basePath}/manager`}
+              landingPath={`${basePath}/manager/meal-management`}
+              onBack={() => navigateBackTo(`${basePath}/manager`)}
+              onNavigate={navigateTo}
+            />
           )
         ) : activeTab === "meal-management" ? (
           <ManagerMealManagement
@@ -780,6 +785,7 @@ function Dashboard({
             <AdminManagerManagement
               key={pageKey}
               onBack={() => navigateBackTo(`${basePath}/admin`)}
+              onAssignmentSaved={onAccountRefresh}
             />
           ) : adminAction === "settings" ? (
             <motion.div

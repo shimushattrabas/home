@@ -164,12 +164,18 @@ function ManagerMonthlyRoadmap({ apiBase = "/api/manager", onBack, onRetired }) 
                 <div className={styles.taskCopy}>
                   <strong>{task.title}</strong>
                   <p>{task.description}</p>
-                  {["collect-monthly-basic", "settle-outstanding-payment"].includes(task.id) && (
+                  {task.id === "settle-credit-payment" ? (
+                    <small>
+                      {task.outstanding > 0
+                        ? `${formatMoney(task.outstanding)} remaining`
+                        : "All market credit for this month is settled."}
+                    </small>
+                  ) : ["collect-monthly-basic", "settle-outstanding-payment"].includes(task.id) ? (
                     <small>
                       {task.completedCount} / {task.totalCount} members paid
                       {task.outstanding > 0 ? ` · ${formatMoney(task.outstanding)} remaining` : ""}
                     </small>
-                  )}
+                  ) : null}
                   {task.id === "next-month-billing" && (
                     <small>{task.completedCount} / {task.totalCount} member billing rows saved</small>
                   )}

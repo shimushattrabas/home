@@ -14,10 +14,11 @@ export const getManagerAssignmentStatus = ({ assignment, currentMonth }) => {
   if (assignment.settledAt) {
     return assignment.closureReason === "replaced" ? "replaced" : "completed";
   }
-  if (!assignment.activatedAt) return "scheduled";
+  if (!assignment.activatedAt || currentMonth < assignment.startMonth) return "scheduled";
 
-  const activatedMonth = getDateKeyInTimeZone(assignment.activatedAt, "Asia/Dhaka").slice(0, 7);
-  return currentMonth > activatedMonth ? "awaiting_settlement" : "active";
+  const activationMonth = getDateKeyInTimeZone(assignment.activatedAt, "Asia/Dhaka").slice(0, 7);
+  const endMonth = assignment.endMonth || assignment.startMonth || activationMonth;
+  return currentMonth > endMonth ? "awaiting_settlement" : "active";
 };
 
 export const getRoleAfterManagerActivation = (role) => (

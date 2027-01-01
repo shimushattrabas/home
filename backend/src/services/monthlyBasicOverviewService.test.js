@@ -7,6 +7,7 @@ import {
   getPublishedMonthlyOverviewForMember,
   publishMonthlyBasicOverview,
 } from "./monthlyBasicOverviewService.js";
+import MonthlyBasicOverview from "../models/MonthlyBasicOverview.js";
 
 const makeQuery = (value) => ({
   select() { return this; },
@@ -98,6 +99,100 @@ test("uses total member counted meals for the monthly meal rate", async () => {
   assert.equal(result.members[1].minimumMealPayment, 615.36);
   assert.equal(result.members[0].basicPayment, 1384.6);
   assert.equal(result.members[1].basicPayment, 1615.36);
+});
+
+test("uses the selected manager month's role and rejects other assignment months", async () => {
+  const emptyModel = { find() { return makeQuery([]); } };
+  const AssignmentModel = {
+    findOne() {
+      return {
+        select() {
+          return makeQuery({
+            managerType: "sub",
+            managerTypeByMonth: [
+              { month: "2026-12", managerType: "main" },
+              { month: "2027-01", managerType: "sub" },
+            ],
+          });
+        },
+      };
+    },
+  };
+  const params = {
+    account: {
+      _id: "000000000000000000000099",
+      role: "manager",
+      managerType: "sub",
+      managerMonths: ["2026-12", "2027-01"],
+    },
+    now: new Date("2027-01-03T00:00:00.000Z"),
+    sourceMonth: "2026-12",
+    UserModel: emptyModel,
+    MealRecordModel: emptyModel,
+    DepositModel: emptyModel,
+    RiceContributionModel: emptyModel,
+    MealExpenseModel: emptyModel,
+    MealMarketModel: emptyModel,
+    MealCheckInModel: emptyModel,
+    BillingModel: emptyModel,
+    OverviewModel: { findOne() { return makeQuery(null); } },
+    AssignmentModel,
+  };
+
+  const previousMonth = await getMonthlyBasicOverview(params);
+  assert.equal(previousMonth.month, "2026-12");
+
+  await assert.rejects(
+    getMonthlyBasicOverview({ ...params, sourceMonth: "2027-01" }),
+    { statusCode: 403 }
+  );
+  await assert.rejects(
+    getMonthlyBasicOverview({ ...params, sourceMonth: "2026-11" }),
+    { statusCode: 403 }
+  );
+});
+
+test("allows a negative net rice contribution in a publishable monthly overview", async () => {
+  const memberId = "000000000000000000000001";
+  const modelWith = (value) => ({ find() { return makeQuery(value); } });
+  const result = await getMonthlyBasicOverview({
+    account: { _id: "000000000000000000000099", role: "admin", isDemo: false },
+    sourceMonth: "2026-12",
+    UserModel: modelWith([{
+      _id: memberId,
+      memberId: "M-A",
+      name: "Member A",
+      block: "A",
+      room: "1",
+      monthlyRent: 1000,
+    }]),
+    MealRecordModel: modelWith([]),
+    DepositModel: modelWith([]),
+    RiceContributionModel: modelWith([{ member: memberId, quantity: -21 }]),
+    MealExpenseModel: modelWith([]),
+    MealMarketModel: modelWith([]),
+    MealCheckInModel: modelWith([
+      { block: "A", status: "confirmed" },
+      { block: "B", status: "confirmed" },
+    ]),
+    BillingModel: modelWith([]),
+    OverviewModel: { findOne() { return makeQuery(null); } },
+  });
+
+  assert.equal(result.canPublish, true);
+  assert.equal(result.members[0].riceDeposited, -21);
+
+  const report = new MonthlyBasicOverview({
+    month: result.month,
+    nextMonth: result.nextMonth,
+    isDemo: false,
+    published: true,
+    mealExpenseTotal: result.mealExpenseTotal,
+    totalMealCount: result.totalMealCount,
+    mealRate: result.mealRate,
+    members: result.members,
+  });
+  await report.validate();
 });
 
 test("lists published payment months and adds next month from the 25th", async () => {

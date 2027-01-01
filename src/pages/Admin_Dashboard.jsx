@@ -92,6 +92,43 @@ function AdminDashboard() {
     });
   }, []);
 
+  const refreshAdminAccount = useCallback(async () => {
+    const data = await apiRequest("/api/auth/me");
+    if (data?.account?.role !== "admin") {
+      throw new Error("Admin access could not be refreshed.");
+    }
+    setAccount(data.account);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refreshAccount = async () => {
+      if (!getToken()) return;
+      try {
+        const data = await apiRequest("/api/auth/me");
+        if (active && data?.account?.role === "admin") {
+          setAccount(data.account);
+        }
+      } catch (refreshError) {
+        if (active) {
+          console.error("Unable to refresh admin manager responsibility:", refreshError.message);
+        }
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") refreshAccount();
+    };
+    const intervalId = window.setInterval(refreshAccount, 15000);
+    window.addEventListener("focus", refreshAccount);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshAccount);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
   const hasManagerResponsibilities = Boolean(
     account?.hasManagerResponsibilities || account?.managedBlocks?.length
   );
@@ -105,6 +142,7 @@ function AdminDashboard() {
           authAccount={account}
           hasManagerResponsibilities={hasManagerResponsibilities}
           onProfileUpdated={handleProfileUpdated}
+          onAccountRefresh={refreshAdminAccount}
         />
       </div>
     );

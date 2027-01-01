@@ -128,16 +128,25 @@ export const activateDueAssignments = async (
 ) => {
   const currentMonth = getCurrentManagerMonth(now);
   for (const block of MANAGER_BLOCKS) {
-    const assignment = await AssignmentModel.findOne({
+    const assignments = await AssignmentModel.find({
       settledAt: null,
       block,
       startMonth: { $lte: currentMonth },
     })
       .sort({ startMonth: 1, createdAt: 1 })
       .lean();
-    if (!assignment) continue;
+    for (const assignment of assignments) {
+      if (assignment.activatedAt) {
+        const account = await AccountModel.findById(assignment.account).select("role isActive").lean();
+        if (account?.isActive && account.role === "member") {
+          await AccountModel.updateOne(
+            { _id: assignment.account, role: "member", isActive: true },
+            { $set: { role: getRoleAfterManagerActivation(account.role) } }
+          );
+        }
+        continue;
+      }
 
-    if (!assignment.activatedAt) {
       const target = await AccountModel.findById(assignment.account)
         .select(ACCOUNT_FIELDS)
         .populate("user", USER_FIELDS)
@@ -148,6 +157,7 @@ export const activateDueAssignments = async (
         settledAt: null,
         block,
         startMonth: { $lt: assignment.startMonth },
+        endMonth: { $gte: assignment.startMonth },
       }).select("_id").lean();
       if (earlierOpenAssignment) continue;
 
@@ -165,14 +175,13 @@ export const activateDueAssignments = async (
         { new: true }
       ).lean();
       if (!activated) continue;
-    }
 
-    const account = await AccountModel.findById(assignment.account).select("role isActive").lean();
-    if (account?.isActive && account.role === "member") {
-      await AccountModel.updateOne(
-        { _id: assignment.account, role: "member", isActive: true },
-        { $set: { role: getRoleAfterManagerActivation(account.role) } }
-      );
+      if (target.role === "member") {
+        await AccountModel.updateOne(
+          { _id: assignment.account, role: "member", isActive: true },
+          { $set: { role: getRoleAfterManagerActivation(target.role) } }
+        );
+      }
     }
   }
 };
@@ -213,9 +222,11 @@ export const resolveManagerAssignmentContext = async (
   account.managerType = assignment
     ? getAssignmentManagerType(assignment, currentMonth)
     : account.managerType || "main";
+  account.managerTypeByMonth = assignment?.managerTypeByMonth || [];
   account.managerMonths = assignment
     ? getManagerMonthRange(assignment.startMonth, assignment.endMonth)
     : [];
+  account.managerClosedMonths = assignment?.closedMonths?.map((entry) => entry.month) || [];
   account.managerAssignmentStartMonth = assignment?.startMonth || null;
   account.managerAssignmentEndMonth = assignment?.endMonth || assignment?.startMonth || null;
   return account;
@@ -342,6 +353,10 @@ export const createManagerAssignment = async ({
           settledAt: null,
           block,
           startMonth: { $lte: currentMonth },
+          $or: [
+            { endMonth: { $gte: currentMonth } },
+            { endMonth: null, startMonth: currentMonth },
+          ],
         }).session(session);
         const legacyManagers = await getLegacyManagers({
           exceptAccountId: target._id,
@@ -478,6 +493,10 @@ export const replaceManagerAssignment = async ({
           settledAt: null,
           block: previous.block,
           startMonth: { $lte: currentMonth },
+          $or: [
+            { endMonth: { $gte: currentMonth } },
+            { endMonth: null, startMonth: currentMonth },
+          ],
         }).session(session);
         const legacyManagers = await getLegacyManagers({
           exceptAccountId: target._id,
@@ -584,7 +603,8 @@ export const getManagerManagementData = async (
     const account = assignment.account;
     const hasEarlierOpenAssignment = openAssignments.some((other) => (
       other.block === assignment.block &&
-      other.startMonth < assignment.startMonth
+      other.startMonth < assignment.startMonth &&
+      (other.endMonth || other.startMonth) >= assignment.startMonth
     ));
     const waitingForSettlement = !assignment.activatedAt && (
       hasEarlierOpenAssignment ||
@@ -629,7 +649,9 @@ export const getManagerManagementData = async (
     );
     const canStartCurrentMonthByBlock = Object.fromEntries(MANAGER_BLOCKS.map((block) => {
       const hasPriorOpenAssignment = openAssignments.some(
-        (assignment) => assignment.block === block && assignment.startMonth <= currentMonth
+        (assignment) => assignment.block === block &&
+          assignment.startMonth <= currentMonth &&
+          (assignment.endMonth || assignment.startMonth) >= currentMonth
       );
       const alreadyAssignedThisMonth = allAssignments.some(
         (assignment) => assignment.block === block &&

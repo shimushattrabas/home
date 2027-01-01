@@ -24,7 +24,7 @@ const monthlyMemberOverviewSchema = new mongoose.Schema(
     mealDeposit: { type: Number, min: 0, required: true, default: 0 },
     mealBalance: { type: Number, required: true, default: 0 },
     riceConsumed: { type: Number, min: 0, required: true, default: 0 },
-    riceDeposited: { type: Number, min: 0, required: true, default: 0 },
+    riceDeposited: { type: Number, required: true, default: 0 },
     riceBalance: { type: Number, required: true, default: 0 },
     basicPayment: { type: Number, required: true, default: 0 },
   },

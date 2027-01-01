@@ -67,6 +67,7 @@ const createModels = ({
   };
   const matchesExpense = (expense, filter) => (
     (!filter._id || expense._id === filter._id) &&
+    (!filter.date || expense.date === filter.date) &&
     (filter.isDemo === undefined || expense.isDemo === filter.isDemo) &&
     (!filter.idempotencyKey || expense.idempotencyKey === filter.idempotencyKey)
   );
@@ -106,6 +107,7 @@ const createModels = ({
   };
   const matchesMarket = (market, filter) => (
     (!filter._id || market._id === filter._id) &&
+    (!filter.date || market.date === filter.date) &&
     (filter.isDemo === undefined || market.isDemo === filter.isDemo) &&
     (!filter.idempotencyKey || market.idempotencyKey === filter.idempotencyKey)
   );
@@ -429,6 +431,119 @@ test("credit payments are partial, idempotent, category-limited, and reduce only
   });
 });
 
+test("credit dashboards separate manager months and include later payments in their assigned month", async () => {
+  const models = createModels({
+    expenses: [
+      expense(EXPENSE_A, "raw-market", 0, 50),
+      expense(EXPENSE_B, "raw-market", 0, 70, { date: "2027-01-03" }),
+    ],
+    payments: [
+      {
+        _id: "000000000000000000000201",
+        category: "raw-market",
+        date: "2027-01-02",
+        managerMonth: "2026-12",
+        amount: 20,
+        isDemo: false,
+      },
+      {
+        _id: "000000000000000000000202",
+        category: "raw-market",
+        date: "2027-01-04",
+        managerMonth: "2027-01",
+        amount: 10,
+        isDemo: false,
+      },
+      {
+        _id: "000000000000000000000203",
+        category: "raw-market",
+        date: "2026-12-30",
+        amount: 5,
+        isDemo: false,
+      },
+    ],
+  });
+  const account = {
+    ...manager(),
+    managerMonths: ["2026-12", "2027-01"],
+  };
+
+  const december = await getManagerMealCreditPaymentDashboard({
+    account,
+    month: "2026-12",
+    ...models,
+  });
+  const january = await getManagerMealCreditPaymentDashboard({
+    account,
+    month: "2027-01",
+    ...models,
+  });
+
+  assert.equal(december.summary.totalCredit, 50);
+  assert.equal(december.summary.totalPaid, 25);
+  assert.equal(december.summary.totalOutstanding, 25);
+  assert.equal(january.summary.totalCredit, 70);
+  assert.equal(january.summary.totalPaid, 10);
+  assert.equal(january.summary.totalOutstanding, 60);
+  assert.deepEqual(december.payments.map((payment) => payment.date), ["2027-01-02", "2026-12-30"]);
+});
+
+test("a manager can pay a prior assigned month's credit using the actual payment date", async () => {
+  const models = createModels({
+    expenses: [expense(EXPENSE_A, "raw-market", 0, 40)],
+  });
+  const account = {
+    ...manager(),
+    managerMonths: ["2026-12", "2027-01"],
+  };
+
+  const result = await createManagerMealCreditPayment({
+    account,
+    managerMonth: "2026-12",
+    payment: {
+      category: "raw-market",
+      date: "2027-01-03",
+      amount: 40,
+    },
+    idempotencyKey: "dec-payment-0001",
+    ...models,
+  });
+
+  assert.equal(result.payment.date, "2027-01-03");
+  assert.equal(result.payment.managerMonth, "2026-12");
+  await assert.rejects(
+    createManagerMealCreditPayment({
+      account: { ...manager(), managerMonths: ["2027-01"] },
+      managerMonth: "2026-12",
+      payment: {
+        category: "raw-market",
+        date: "2027-01-04",
+        amount: 1,
+      },
+      idempotencyKey: "wrong-month-0001",
+      ...models,
+    }),
+    { statusCode: 403 }
+  );
+  await assert.rejects(
+    createManagerMealCreditPayment({
+      account: {
+        ...account,
+        managerClosedMonths: ["2026-12"],
+      },
+      managerMonth: "2026-12",
+      payment: {
+        category: "raw-market",
+        date: "2027-01-05",
+        amount: 1,
+      },
+      idempotencyKey: "closed-month-01",
+      ...models,
+    }),
+    { statusCode: 409 }
+  );
+});
+
 test("credit payments require manager access and cannot refer to unrelated market categories", async () => {
   const models = createModels({
     expenses: [expense(EXPENSE_A, "raw-market", 0, 10)],
@@ -561,5 +676,39 @@ test("ordinary members cannot read or write meal expenses", async () => {
     },
     ...models,
   });
+
   assert.equal(managerAdminDashboard.summary.currentMealBalance, 0);
+});
+
+test("assigned managers cannot write expenses outside or after closing their manager month", async () => {
+  const models = createModels();
+  const expenseInput = {
+    date: "2026-12-20",
+    category: "raw-market",
+    cashAmount: 10,
+    creditAmount: 0,
+  };
+
+  await assert.rejects(
+    createManagerMealExpense({
+      account: { ...manager(), managerMonths: ["2027-01"] },
+      expense: expenseInput,
+      idempotencyKey: "outside-month-1",
+      ...models,
+    }),
+    { statusCode: 403 }
+  );
+  await assert.rejects(
+    createManagerMealExpense({
+      account: {
+        ...manager(),
+        managerMonths: ["2026-12", "2027-01"],
+        managerClosedMonths: ["2026-12"],
+      },
+      expense: expenseInput,
+      idempotencyKey: "closed-month-01",
+      ...models,
+    }),
+    { statusCode: 409 }
+  );
 });

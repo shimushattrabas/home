@@ -5,6 +5,7 @@ import MealCreditPaymentLock from "../models/MealCreditPaymentLock.js";
 import MealExpense, { MEAL_EXPENSE_CATEGORIES } from "../models/MealExpense.js";
 import MealMarket from "../models/MealMarket.js";
 import { hasManagerAccess } from "../utils/managerAccess.js";
+import { isValidManagerMonth } from "../utils/managerAssignmentRules.js";
 
 const categoryLabels = {
   "raw-market": "Raw Market",
@@ -25,6 +26,25 @@ const ensureManagerAccess = (account) => {
     !(account?.role === "admin" && (account.hasManagerResponsibilities || account.managedBlocks?.length))
   ) {
     throw paymentError("Manager responsibility required.", 403);
+  }
+};
+
+const ensureManagerMonthAccess = (account, month, { forWrite = false } = {}) => {
+  if (!month && account?.managerMonths?.length) {
+    throw paymentError("Choose a manager month.");
+  }
+  if (month && !isValidManagerMonth(month)) {
+    throw paymentError("Choose a valid manager month.");
+  }
+  if (
+    month &&
+    account?.managerMonths?.length &&
+    !account.managerMonths.includes(month)
+  ) {
+    throw paymentError("The selected month is outside your manager assignment.", 403);
+  }
+  if (forWrite && account?.managerClosedMonths?.includes(month)) {
+    throw paymentError("This manager month is closed; credit payments are read-only.", 409);
   }
 };
 
@@ -91,13 +111,13 @@ const getCreditPurchases = async ({
   const purchases = Object.fromEntries(MEAL_EXPENSE_CATEGORIES.map((category) => [category, 0]));
   const filteredExpenses = month
     ? expenses.filter((expense) => (
-        typeof expense.date !== "string" ||
+        typeof expense.date === "string" &&
         expense.date.startsWith(`${month}-`)
       ))
     : expenses;
   const filteredMarkets = month
     ? markets.filter((market) => (
-        typeof market.date !== "string" ||
+        typeof market.date === "string" &&
         market.date.startsWith(`${month}-`)
       ))
     : markets;
@@ -120,14 +140,15 @@ const getCreditPurchases = async ({
 
 const getPayments = async ({ isDemo, PaymentModel, month, session }) => {
   let query = PaymentModel.find({ isDemo })
-    .select("_id category date amount market createdBy idempotencyKey createdAt")
+    .select("_id category date managerMonth amount market createdBy idempotencyKey createdAt")
     .sort({ date: 1, createdAt: 1, _id: 1 });
   if (session) query = query.session(session);
   const payments = await query.lean();
   return month
     ? payments.filter((payment) => (
-        typeof payment.date !== "string" ||
-        payment.date.startsWith(`${month}-`)
+        payment.managerMonth
+          ? payment.managerMonth === month
+          : typeof payment.date === "string" && payment.date.startsWith(`${month}-`)
       ))
     : payments;
 };
@@ -189,26 +210,30 @@ const summarizeCredit = ({ purchases, payments }) => {
 export const getMealCreditPaymentSummary = async ({
   isDemo,
   month,
+  session,
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
   PaymentModel = MealCreditPayment,
 }) => {
   const [{ purchases }, payments] = await Promise.all([
-    getCreditPurchases({ isDemo, ExpenseModel, MarketModel, month }),
-    getPayments({ isDemo, PaymentModel, month }),
+    getCreditPurchases({ isDemo, ExpenseModel, MarketModel, month, session }),
+    getPayments({ isDemo, PaymentModel, month, session }),
   ]);
   return summarizeCredit({ purchases, payments });
 };
 
 export const getManagerMealCreditPaymentDashboard = async ({
   account,
+  month,
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
   PaymentModel = MealCreditPayment,
 }) => {
   ensureManagerAccess(account);
+  ensureManagerMonthAccess(account, month);
   const summary = await getMealCreditPaymentSummary({
     isDemo: Boolean(account.isDemo),
+    month,
     ExpenseModel,
     MarketModel,
     PaymentModel,
@@ -228,19 +253,33 @@ export const getManagerMealCreditPaymentDashboard = async ({
   };
 };
 
-const checkPaymentMarket = async ({ marketId, category, isDemo, MarketModel, session }) => {
+const checkPaymentMarket = async ({
+  marketId,
+  category,
+  managerMonth,
+  isDemo,
+  MarketModel,
+  session,
+}) => {
   if (!marketId) return;
-  let query = MarketModel.findOne({ _id: marketId, isDemo }).select("items");
+  let query = MarketModel.findOne({ _id: marketId, isDemo }).select("items date");
   if (session) query = query.session(session);
   const market = await query.lean();
   if (!market || !market.items.some((item) => item.category === category && item.creditAmount > 0)) {
     throw paymentError("This market has no credit purchase in the selected category.", 400);
+  }
+  if (
+    managerMonth &&
+    (typeof market.date !== "string" || !market.date.startsWith(`${managerMonth}-`))
+  ) {
+    throw paymentError("Choose a market entry from the selected manager month.", 400);
   }
 };
 
 export const createManagerMealCreditPayment = async ({
   account,
   payment: rawPayment,
+  managerMonth: requestedManagerMonth,
   idempotencyKey: rawIdempotencyKey,
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
@@ -251,6 +290,8 @@ export const createManagerMealCreditPayment = async ({
 }) => {
   ensureManagerAccess(account);
   const payment = validatePayment(rawPayment || {});
+  const managerMonth = requestedManagerMonth || rawPayment?.managerMonth || payment.date.slice(0, 7);
+  ensureManagerMonthAccess(account, managerMonth, { forWrite: true });
   const idempotencyKey = validateIdempotencyKey(rawIdempotencyKey);
   const isDemo = Boolean(account.isDemo);
   const session = await startSession();
@@ -273,7 +314,8 @@ export const createManagerMealCreditPayment = async ({
           existing.category !== payment.category ||
           existing.date !== payment.date ||
           toMinorUnits(existing.amount) !== payment.minorUnits ||
-          String(existing.market || "") !== String(payment.marketId || "")
+          String(existing.market || "") !== String(payment.marketId || "") ||
+          (existing.managerMonth || existing.date.slice(0, 7)) !== managerMonth
         ) {
           throw paymentError("This payment request was already used. Refresh and try again.", 409);
         }
@@ -282,8 +324,8 @@ export const createManagerMealCreditPayment = async ({
       }
 
       const [{ purchases }, payments] = await Promise.all([
-        getCreditPurchases({ isDemo, ExpenseModel, MarketModel, session }),
-        getPayments({ isDemo, PaymentModel, session }),
+        getCreditPurchases({ isDemo, ExpenseModel, MarketModel, month: managerMonth, session }),
+        getPayments({ isDemo, PaymentModel, month: managerMonth, session }),
       ]);
       const totals = summarizeCredit({ purchases, payments });
       const categoryOutstanding = toMinorUnits(totals.categories[payment.category].remaining);
@@ -296,6 +338,7 @@ export const createManagerMealCreditPayment = async ({
       await checkPaymentMarket({
         marketId: payment.marketId,
         category: payment.category,
+        managerMonth,
         isDemo,
         MarketModel,
         session,
@@ -305,6 +348,7 @@ export const createManagerMealCreditPayment = async ({
         category: payment.category,
         date: payment.date,
         amount: payment.amount,
+        managerMonth,
         ...(payment.marketId ? { market: payment.marketId } : {}),
         createdBy: account._id,
         idempotencyKey,
@@ -320,7 +364,8 @@ export const createManagerMealCreditPayment = async ({
           existing.category !== payment.category ||
           existing.date !== payment.date ||
           toMinorUnits(existing.amount) !== payment.minorUnits ||
-          String(existing.market || "") !== String(payment.marketId || "")
+          String(existing.market || "") !== String(payment.marketId || "") ||
+          (existing.managerMonth || existing.date.slice(0, 7)) !== managerMonth
         ) {
           throw paymentError("This payment request was already used. Refresh and try again.", 409);
         }
@@ -330,6 +375,7 @@ export const createManagerMealCreditPayment = async ({
         return createManagerMealCreditPayment({
           account,
           payment: rawPayment,
+          managerMonth: requestedManagerMonth,
           idempotencyKey: rawIdempotencyKey,
           ExpenseModel,
           MarketModel,
@@ -351,18 +397,20 @@ export const createManagerMealCreditPayment = async ({
 export const getManagerMealCreditPaymentHistory = async ({
   account,
   category,
+  month,
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
   PaymentModel = MealCreditPayment,
 }) => {
   ensureManagerAccess(account);
+  ensureManagerMonthAccess(account, month);
   if (category && !MEAL_EXPENSE_CATEGORIES.includes(category)) {
     throw paymentError("Choose a valid credit payment category.");
   }
   const isDemo = Boolean(account.isDemo);
   const [{ purchases }, payments] = await Promise.all([
-    getCreditPurchases({ isDemo, ExpenseModel, MarketModel }),
-    getPayments({ isDemo, PaymentModel }),
+    getCreditPurchases({ isDemo, ExpenseModel, MarketModel, month }),
+    getPayments({ isDemo, PaymentModel, month }),
   ]);
   const summary = summarizeCredit({ purchases, payments });
   return {

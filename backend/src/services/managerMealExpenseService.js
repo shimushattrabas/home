@@ -28,6 +28,16 @@ const ensureManagerAccess = (account) => {
   }
 };
 
+const ensureManagerExpenseMonth = (account, date) => {
+  const month = date.slice(0, 7);
+  if (account?.managerMonths?.length && !account.managerMonths.includes(month)) {
+    throw expenseError("The selected month is outside your manager assignment.", 403);
+  }
+  if (account?.managerClosedMonths?.includes(month)) {
+    throw expenseError("This manager month is closed; meal expenses are read-only.", 409);
+  }
+};
+
 const toMinorUnits = (value, label = "expense") => {
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(amount * 100)) {
@@ -393,6 +403,7 @@ export const createManagerMealMarket = async ({
 }) => {
   ensureManagerAccess(account);
   const market = validateMarket(rawMarket || {});
+  ensureManagerExpenseMonth(account, market.date);
   const idempotencyKey = validateIdempotencyKey(rawIdempotencyKey);
   const isDemo = Boolean(account.isDemo);
 
@@ -432,8 +443,15 @@ export const updateManagerMealMarket = async ({
   ensureManagerAccess(account);
   validateObjectId(marketId);
   const market = validateMarket(rawMarket || {});
+  const existing = await MarketModel.findOne({
+    _id: marketId,
+    isDemo: Boolean(account.isDemo),
+  }).select("date").lean();
+  if (!existing) throw expenseError("Market entry not found.", 404);
+  ensureManagerExpenseMonth(account, existing.date);
+  ensureManagerExpenseMonth(account, market.date);
   const updated = await MarketModel.findOneAndUpdate(
-    { _id: marketId, isDemo: Boolean(account.isDemo) },
+    { _id: marketId, isDemo: Boolean(account.isDemo), date: existing.date },
     { $set: market },
     { new: true, runValidators: true }
   ).lean();
@@ -448,9 +466,16 @@ export const deleteManagerMealMarket = async ({
 }) => {
   ensureManagerAccess(account);
   validateObjectId(marketId);
+  const existing = await MarketModel.findOne({
+    _id: marketId,
+    isDemo: Boolean(account.isDemo),
+  }).select("date").lean();
+  if (!existing) throw expenseError("Market entry not found.", 404);
+  ensureManagerExpenseMonth(account, existing.date);
   const deleted = await MarketModel.findOneAndDelete({
     _id: marketId,
     isDemo: Boolean(account.isDemo),
+    date: existing.date,
   }).lean();
   if (!deleted) throw expenseError("Market entry not found.", 404);
   return deleted;
@@ -464,6 +489,7 @@ export const createManagerMealExpense = async ({
 }) => {
   ensureManagerAccess(account);
   const expense = validateExpense(rawExpense || {});
+  ensureManagerExpenseMonth(account, expense.date);
   const idempotencyKey = validateIdempotencyKey(rawIdempotencyKey);
   const isDemo = Boolean(account.isDemo);
 
@@ -500,8 +526,15 @@ export const updateManagerMealExpense = async ({
   ensureManagerAccess(account);
   validateObjectId(expenseId);
   const expense = validateExpense(rawExpense || {});
+  const existing = await ExpenseModel.findOne({
+    _id: expenseId,
+    isDemo: Boolean(account.isDemo),
+  }).select("date").lean();
+  if (!existing) throw expenseError("Meal expense not found.", 404);
+  ensureManagerExpenseMonth(account, existing.date);
+  ensureManagerExpenseMonth(account, expense.date);
   const updated = await ExpenseModel.findOneAndUpdate(
-    { _id: expenseId, isDemo: Boolean(account.isDemo) },
+    { _id: expenseId, isDemo: Boolean(account.isDemo), date: existing.date },
     { $set: expense },
     { new: true, runValidators: true }
   ).lean();
@@ -516,9 +549,16 @@ export const deleteManagerMealExpense = async ({
 }) => {
   ensureManagerAccess(account);
   validateObjectId(expenseId);
+  const existing = await ExpenseModel.findOne({
+    _id: expenseId,
+    isDemo: Boolean(account.isDemo),
+  }).select("date").lean();
+  if (!existing) throw expenseError("Meal expense not found.", 404);
+  ensureManagerExpenseMonth(account, existing.date);
   const deleted = await ExpenseModel.findOneAndDelete({
     _id: expenseId,
     isDemo: Boolean(account.isDemo),
+    date: existing.date,
   }).lean();
   if (!deleted) throw expenseError("Meal expense not found.", 404);
   return deleted;

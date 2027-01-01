@@ -11,6 +11,7 @@ import {
   getMealBusinessDate,
   MEAL_SLOT_IDS,
 } from "../utils/mealSetup.js";
+import { getDaysInCalendarMonth } from "../utils/date.js";
 import { resolveStoredImagePath } from "../utils/profileImage.js";
 
 let lastSchedulerSignature = "";
@@ -21,8 +22,30 @@ const checkInError = (message, statusCode = 400) => {
   return error;
 };
 
+const isValidManagerMonth = (month) => (
+  typeof month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
+);
+
+const ensureManagerMonthAccess = (account, month, { forWrite = false } = {}) => {
+  if (!isValidManagerMonth(month)) throw checkInError("Choose a valid manager month.");
+  if (account?.managerMonths?.length && !account.managerMonths.includes(month)) {
+    throw checkInError("The selected month is outside your manager assignment.", 403);
+  }
+  if (forWrite && account?.managerClosedMonths?.includes(month)) {
+    throw checkInError("This manager month is closed; check-ins are read-only.", 409);
+  }
+};
+
 export const getAuthorizedBlocks = (account) => {
-  if (account?.role === "admin") return ["A", "B"];
+  if (account?.role === "admin") {
+    if (["A", "B"].includes(account.managerAssignmentBlock)) {
+      return [account.managerAssignmentBlock];
+    }
+    const managedBlocks = [...new Set(
+      (account.managedBlocks || []).filter((block) => ["A", "B"].includes(block))
+    )];
+    return managedBlocks.length ? managedBlocks : ["A", "B"];
+  }
   if (!hasManagerAccess(account)) {
     throw checkInError("Manager responsibility required.", 403);
   }
@@ -246,25 +269,38 @@ const summarizeCheckIn = (checkIn) => {
 
 export const getPendingMealCheckIns = async ({
   account,
+  managerMonth,
   now = new Date(),
   CheckInModel = MealCheckIn,
 }) => {
   const blocks = getAuthorizedBlocks(account);
-  await syncMealCheckInsForDate({
-    date: getMealBusinessDate(now),
-    now,
-    isDemo: Boolean(account.isDemo),
-  });
+  const month = managerMonth || getMealBusinessDate(now).slice(0, 7);
+  ensureManagerMonthAccess(account, month);
+  if (month === getMealBusinessDate(now).slice(0, 7)) {
+    await syncMealCheckInsForDate({
+      date: getMealBusinessDate(now),
+      now,
+      isDemo: Boolean(account.isDemo),
+    });
+  }
 
+  const endDate = `${month}-${String(getDaysInCalendarMonth(month)).padStart(2, "0")}`;
   const checkIns = await CheckInModel.find({
     status: "pending",
     block: { $in: blocks },
     isDemo: Boolean(account.isDemo),
+    date: { $gte: `${month}-01`, $lte: endDate },
   }).sort({ date: 1, mealSlot: 1, block: 1 }).lean();
   return checkIns.map(summarizeCheckIn);
 };
 
-const findAuthorizedCheckIn = async ({ account, id, CheckInModel }) => {
+const findAuthorizedCheckIn = async ({
+  account,
+  id,
+  managerMonth,
+  forWrite = false,
+  CheckInModel,
+}) => {
   if (!mongoose.isValidObjectId(id)) throw checkInError("Choose a valid check-in.");
   const blocks = getAuthorizedBlocks(account);
   const checkIn = await CheckInModel.findOne({
@@ -273,16 +309,27 @@ const findAuthorizedCheckIn = async ({ account, id, CheckInModel }) => {
     isDemo: Boolean(account.isDemo),
   });
   if (!checkIn) throw checkInError("Check-in not found or access denied.", 404);
+  const checkInMonth = checkIn.date.slice(0, 7);
+  ensureManagerMonthAccess(account, managerMonth || checkInMonth, { forWrite });
+  if (managerMonth && checkInMonth !== managerMonth) {
+    throw checkInError("This check-in belongs to a different manager month.", 403);
+  }
   return checkIn;
 };
 
 export const getMealCheckInDetails = async ({
   account,
   id,
+  managerMonth,
   CheckInModel = MealCheckIn,
   UserModel = User,
 }) => {
-  const checkIn = await findAuthorizedCheckIn({ account, id, CheckInModel });
+  const checkIn = await findAuthorizedCheckIn({
+    account,
+    id,
+    managerMonth,
+    CheckInModel,
+  });
   const userIds = checkIn.entries.map((entry) => entry.user?._id || entry.user);
   const users = userIds.length
     ? await UserModel.find({ _id: { $in: userIds } }).select("_id profileImage").lean()
@@ -358,6 +405,7 @@ const normalizeActual = (value, memberId) => {
 export const updateMealCheckIn = async ({
   account,
   id,
+  managerMonth,
   entries: submittedEntries,
   updatedAt,
   CheckInModel = MealCheckIn,
@@ -365,7 +413,13 @@ export const updateMealCheckIn = async ({
   UserModel = User,
 }) => {
   if (!Array.isArray(submittedEntries)) throw checkInError("Member check-in data is required.");
-  const checkIn = await findAuthorizedCheckIn({ account, id, CheckInModel });
+  const checkIn = await findAuthorizedCheckIn({
+    account,
+    id,
+    managerMonth,
+    forWrite: true,
+    CheckInModel,
+  });
   if (checkIn.status !== "pending") throw checkInError("Confirmed check-ins cannot be changed.", 409);
   const expectedUpdatedAt = new Date(updatedAt);
   if (!Number.isFinite(expectedUpdatedAt.getTime())) throw checkInError("Reload the check-in before saving.");
@@ -434,7 +488,7 @@ export const updateMealCheckIn = async ({
   if (result.modifiedCount !== 1) {
     throw checkInError("This check-in changed. Reload it before saving.", 409);
   }
-  return getMealCheckInDetails({ account, id, CheckInModel, UserModel });
+  return getMealCheckInDetails({ account, id, managerMonth, CheckInModel, UserModel });
 };
 
 const getRecordStatus = (record) => {
@@ -449,13 +503,20 @@ const getRecordStatus = (record) => {
 export const confirmMealCheckIn = async ({
   account,
   id,
+  managerMonth,
   now = new Date(),
   CheckInModel = MealCheckIn,
   RecordModel = MealRecord,
   AuditModel = MealRecordAudit,
   startSession = () => mongoose.startSession(),
 }) => {
-  const initialCheckIn = await findAuthorizedCheckIn({ account, id, CheckInModel });
+  const initialCheckIn = await findAuthorizedCheckIn({
+    account,
+    id,
+    managerMonth,
+    forWrite: true,
+    CheckInModel,
+  });
   if (initialCheckIn.status === "confirmed") {
     return { id: String(initialCheckIn._id), status: "confirmed", confirmedAt: initialCheckIn.confirmedAt };
   }

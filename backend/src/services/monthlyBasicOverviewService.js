@@ -7,6 +7,7 @@ import MealExpense from "../models/MealExpense.js";
 import MealMarket from "../models/MealMarket.js";
 import MealCheckIn from "../models/MealCheckIn.js";
 import NextMonthBilling from "../models/NextMonthBilling.js";
+import ManagerAssignment from "../models/ManagerAssignment.js";
 import { getDateKeyInTimeZone, getAppTimeZone, getDaysInCalendarMonth } from "../utils/date.js";
 import { hasManagerAccess } from "../utils/managerAccess.js";
 import { resolveStoredImagePath } from "../utils/profileImage.js";
@@ -19,13 +20,24 @@ const overviewError = (message, statusCode = 400) => {
   return error;
 };
 
-const ensureManagerAccess = (account) => {
-  if ((account?.managerType || "main") === "sub") {
-    throw overviewError("Main manager access required.", 403);
-  }
+const ensureManagerAccess = async (account, month, AssignmentModel) => {
   if (!hasManagerAccess(account) && !(account?.role === "admin")) {
     throw overviewError("Manager responsibility required.", 403);
   }
+  if (account?.managerMonths?.length && !account.managerMonths.includes(month)) {
+    throw overviewError("The selected month is outside your manager assignment.", 403);
+  }
+  let managerType = account?.managerType || "main";
+  if (account?.managerMonths?.length > 1 && account?._id) {
+    const assignment = await AssignmentModel.findOne({
+      account: account._id,
+      settledAt: null,
+    }).select("managerType managerTypeByMonth").lean();
+    managerType = assignment?.managerTypeByMonth?.find((entry) => entry.month === month)?.managerType ||
+      assignment?.managerType ||
+      managerType;
+  }
+  if (managerType === "sub") throw overviewError("Main manager access required.", 403);
 };
 
 const getMonthBounds = (month) => ({
@@ -81,12 +93,13 @@ const calculateMonthlyBasicOverview = async ({
   MealCheckInModel = MealCheckIn,
   BillingModel = NextMonthBilling,
   OverviewModel = MonthlyBasicOverview,
+  AssignmentModel = ManagerAssignment,
 }, requireManagerAccess = true) => {
-  if (requireManagerAccess) ensureManagerAccess(account);
   const month = sourceMonth || getCurrentAndNextMonth(now).current;
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw overviewError("Choose a valid overview month.");
   }
+  if (requireManagerAccess) await ensureManagerAccess(account, month, AssignmentModel);
   const nextMonth = getNextMonth(month);
   const { start, end } = getMonthBounds(month);
   const isDemo = Boolean(account.isDemo);

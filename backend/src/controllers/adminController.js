@@ -421,7 +421,6 @@ export const addManagerAssignment = async (req, res) => {
       endMonth: req.body?.endMonth,
       block: req.body?.block,
       managerType: req.body?.managerType,
-      endMonth: req.body?.endMonth,
       actor: req.account,
     });
     return res.status(201).json(result);
