@@ -136,11 +136,11 @@ function BillCard({ bill, expanded, onToggle, reduceMotion }) {
                 <strong>{bill.mealCount} / {bill.minimumMealCount} / {bill.countedMealCount}</strong>
               </div>
               <div className={styles.detailRow}>
-                <span>Meal deposit</span>
+                <span>Meal deposit · {formatMonth(bill.sourceMonth)}</span>
                 <strong>{formatMoney(bill.mealDeposit)}</strong>
               </div>
               <div className={styles.detailRow}>
-                <span>Meal balance</span>
+                <span>Meal balance · {formatMonth(bill.sourceMonth)}</span>
                 <strong>{formatMoney(bill.mealBalance)}</strong>
               </div>
               <div className={styles.detailRow}>
@@ -171,7 +171,9 @@ function BillCard({ bill, expanded, onToggle, reduceMotion }) {
 export default function Balance() {
   const reduceMotion = useReducedMotion();
   const [data, setData] = useState(null);
-  const [selectedBillingMonth, setSelectedBillingMonth] = useState("");
+  const [selectedBalanceMonth, setSelectedBalanceMonth] = useState(
+    () => new URLSearchParams(window.location.search).get("month") || ""
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedBill, setExpandedBill] = useState(null);
@@ -185,7 +187,17 @@ export default function Balance() {
       .then((result) => {
         if (!active) return;
         setData(result);
-        setSelectedBillingMonth(result.bills?.[0]?.billingMonth || "");
+        const availableMonths = new Set([
+          result.meta?.currentMonth,
+          ...Object.keys(result.mealDepositsByMonth || {}),
+          ...(result.bills || []).map((bill) => bill.sourceMonth),
+        ].filter(Boolean));
+        const requestedMonth = new URLSearchParams(window.location.search).get("month");
+        setSelectedBalanceMonth(
+          availableMonths.has(requestedMonth)
+            ? requestedMonth
+            : result.meta?.currentMonth || result.bills?.[0]?.billingMonth || ""
+        );
       })
       .catch((loadError) => {
         if (active) setError(loadError?.data?.message || loadError.message || "Unable to load your balance.");
@@ -218,7 +230,15 @@ export default function Balance() {
   }
 
   const { summary, bills, deposits, pendingBill } = data;
-  const selectedBill = bills.find((bill) => bill.billingMonth === selectedBillingMonth) || bills[0] || null;
+  const availableBalanceMonths = [...new Set([
+    data.meta.currentMonth,
+    ...Object.keys(data.mealDepositsByMonth || {}),
+    ...bills.map((bill) => bill.sourceMonth),
+  ].filter(Boolean))].sort((left, right) => right.localeCompare(left));
+  const selectedBill = bills.find((bill) => bill.sourceMonth === selectedBalanceMonth) || null;
+  const mealAccountMonth = selectedBalanceMonth || data.meta.currentMonth;
+  const mealAccountDeposits = data.mealDepositsByMonth?.[mealAccountMonth] ??
+    (mealAccountMonth === data.meta.currentMonth ? summary.currentMonthDeposited : 0);
 
   return (
     <motion.main
@@ -244,17 +264,17 @@ export default function Balance() {
       >
         <div className={styles.heroTop}>
           <span><CalendarDays size={17} /> MONTHLY PERSONAL TOTALS</span>
-          {bills.length > 0 && (
+          {availableBalanceMonths.length > 1 && (
             <label className={styles.monthPicker}>
-              <span className={styles.visuallyHidden}>Choose a monthly calculation</span>
+              <span className={styles.visuallyHidden}>Choose a balance month</span>
               <select
-                value={selectedBill?.billingMonth || ""}
-                onChange={(event) => setSelectedBillingMonth(event.target.value)}
-                aria-label="Choose a monthly calculation"
+                value={mealAccountMonth}
+                onChange={(event) => setSelectedBalanceMonth(event.target.value)}
+                aria-label="Choose a balance month"
               >
-                {bills.map((bill) => (
-                  <option value={bill.billingMonth} key={bill.billingMonth}>
-                    {formatMonth(bill.billingMonth)}
+                {availableBalanceMonths.map((month) => (
+                  <option value={month} key={month}>
+                    {formatMonth(month)}
                   </option>
                 ))}
               </select>
@@ -264,13 +284,14 @@ export default function Balance() {
         {selectedBill ? (
           <>
             <p className={styles.calculationCaption}>
-              {formatMonth(selectedBill.sourceMonth)} meal account · {formatMonth(selectedBill.billingMonth)} Monthly Basic Payment
+              {formatMonth(mealAccountMonth)} meal account · {formatMonth(selectedBill.billingMonth)} Monthly Basic Payment
+              {" "}(calculated from {formatMonth(selectedBill.sourceMonth)})
             </p>
             <div className={styles.monthAmounts}>
               <div>
                 <span><Utensils size={15} /> Meals deposited</span>
-                <strong>{formatMoney(selectedBill.mealDeposit)}</strong>
-                <small>During {formatMonth(selectedBill.sourceMonth)}</small>
+                <strong>{formatMoney(mealAccountDeposits)}</strong>
+                <small>During {formatMonth(mealAccountMonth)}</small>
               </div>
               <div>
                 <span><ArrowUpRight size={15} /> Monthly Basic paid</span>
@@ -285,8 +306,8 @@ export default function Balance() {
             <div className={styles.monthAmounts}>
               <div>
                 <span><Utensils size={15} /> Meals deposited this month</span>
-                <strong>{formatMoney(summary.currentMonthDeposited)}</strong>
-                <small>During {formatMonth(data.meta.currentMonth)}</small>
+                <strong>{formatMoney(mealAccountDeposits)}</strong>
+                <small>During {formatMonth(mealAccountMonth)}</small>
               </div>
               <div>
                 <span><ArrowUpRight size={15} /> Monthly Basic paid</span>

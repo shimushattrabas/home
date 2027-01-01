@@ -6,6 +6,7 @@ import User from "../models/User.js";
 import { getDateKeyInTimeZone } from "../utils/date.js";
 import { resolveStoredImagePath } from "../utils/profileImage.js";
 import { hasManagerAccess } from "../utils/managerAccess.js";
+import { isValidManagerMonth } from "../utils/managerAssignmentRules.js";
 
 const BUSINESS_TIME_ZONE = "Asia/Dhaka";
 const blocks = ["A", "B"];
@@ -72,6 +73,30 @@ const validateDate = (date, label) => {
   }
 };
 
+const ensureManagerMonth = (
+  account,
+  requestedMonth,
+  { now = new Date(), date, forWrite = false } = {}
+) => {
+  const month = requestedMonth || getDateKeyInTimeZone(now, BUSINESS_TIME_ZONE).slice(0, 7);
+  if (!isValidManagerMonth(month)) throw riceError("Choose a valid manager month.");
+  if (account?.managerMonths?.length && !account.managerMonths.includes(month)) {
+    throw riceError("The selected month is outside your manager assignment.", 403);
+  }
+  if (forWrite && account?.managerClosedMonths?.includes(month)) {
+    throw riceError("This manager month is closed; rice management is read-only.", 409);
+  }
+  if (date && date.slice(0, 7) !== month) {
+    throw riceError("The record date must be in the selected manager month.", 400);
+  }
+  return month;
+};
+
+const getMonthDateFilter = (month) => ({
+  $gte: `${month}-01`,
+  $lte: `${month}-31`,
+});
+
 const toRiceUnits = (value) => {
   const quantity = typeof value === "number" ? value : Number(String(value ?? "").trim());
   if (
@@ -136,19 +161,23 @@ const formatMember = (member) => ({
 const getRiceTotals = async ({
   isDemo,
   block,
+  month,
   ContributionModel,
   DistributionModel,
   session,
 }) => {
-  let contributionsQuery = ContributionModel.find({ isDemo, block }).select("member quantity");
-  let distributionsQuery = DistributionModel.find({ isDemo, block }).select("date quantity note createdAt");
+  const date = getMonthDateFilter(month);
+  let contributionsQuery = ContributionModel.find({ isDemo, block, date }).select("member quantity date");
+  let distributionsQuery = DistributionModel.find({ isDemo, block, date }).select("date quantity note createdAt");
   let unassignedContributionsQuery = ContributionModel.find({
     isDemo,
     block: { $exists: false },
+    date,
   }).select("_id");
   let unassignedDistributionsQuery = DistributionModel.find({
     isDemo,
     block: { $exists: false },
+    date,
   }).select("_id");
   if (session) {
     contributionsQuery = contributionsQuery.session(session);
@@ -187,12 +216,14 @@ const getRiceTotals = async ({
 export const getManagerRiceDashboard = async ({
   account,
   now = new Date(),
+  managerMonth,
   block: requestedBlock,
   UserModel = User,
   ContributionModel = RiceContribution,
   DistributionModel = RiceDistribution,
 }) => {
   const scope = getScope(account, requestedBlock);
+  const month = ensureManagerMonth(account, managerMonth, { now });
   const [members, totals] = await Promise.all([
     UserModel.find({ status: "active", isDemo: scope.isDemo, block: scope.block })
       .select("_id memberId name block room profileImage coverImage updatedAt")
@@ -200,6 +231,7 @@ export const getManagerRiceDashboard = async ({
     getRiceTotals({
       isDemo: scope.isDemo,
       block: scope.block,
+      month,
       ContributionModel,
       DistributionModel,
     }),
@@ -231,6 +263,7 @@ export const getManagerRiceDashboard = async ({
     meta: {
       timeZone: BUSINESS_TIME_ZONE,
       currentDate,
+      managerMonth: month,
       block: scope.block,
       availableBlocks: scope.availableBlocks,
       unassignedLegacyCount: totals.unassignedLegacyCount,
@@ -243,11 +276,14 @@ export const getManagerRiceDashboard = async ({
 export const getManagerRiceMemberDetail = async ({
   account,
   memberId,
+  managerMonth,
+  now = new Date(),
   block: requestedBlock,
   UserModel = User,
   ContributionModel = RiceContribution,
 }) => {
   const scope = getScope(account, requestedBlock);
+  const month = ensureManagerMonth(account, managerMonth, { now });
   validateObjectId(memberId);
   const member = await UserModel.findOne({
     _id: memberId,
@@ -262,12 +298,14 @@ export const getManagerRiceMemberDetail = async ({
     member: member._id,
     isDemo: scope.isDemo,
     block: scope.block,
+    date: getMonthDateFilter(month),
   })
     .select("_id date quantity createdAt")
     .sort({ date: -1, createdAt: -1, _id: -1 })
     .lean();
   const totalUnits = contributions.reduce((total, record) => total + toRiceAdjustmentUnits(record.quantity), 0);
   return {
+    meta: { managerMonth: month },
     member: { ...formatMember(member), totalContributed: fromRiceUnits(totalUnits) },
     contributions: contributions.map((record) => ({
       id: String(record._id),
@@ -280,14 +318,18 @@ export const getManagerRiceMemberDetail = async ({
 
 export const getManagerRiceDistributions = async ({
   account,
+  managerMonth,
+  now = new Date(),
   block: requestedBlock,
   ContributionModel = RiceContribution,
   DistributionModel = RiceDistribution,
 }) => {
   const scope = getScope(account, requestedBlock);
+  const month = ensureManagerMonth(account, managerMonth, { now });
   const totals = await getRiceTotals({
     isDemo: scope.isDemo,
     block: scope.block,
+    month,
     ContributionModel,
     DistributionModel,
   });
@@ -310,6 +352,7 @@ export const getManagerRiceDistributions = async ({
   }).reverse();
   return {
     block: scope.block,
+    managerMonth: month,
     availableBlocks: scope.availableBlocks,
     unassignedLegacyCount: totals.unassignedLegacyCount,
     summary: totals.summary,
@@ -331,6 +374,7 @@ export const createManagerRiceContribution = async ({
   account,
   memberId,
   block: requestedBlock,
+  managerMonth,
   date,
   quantity: rawQuantity,
   idempotencyKey: rawIdempotencyKey,
@@ -341,6 +385,7 @@ export const createManagerRiceContribution = async ({
   const scope = getScope(account, requestedBlock);
   validateObjectId(memberId);
   validateDate(date, "contribution date");
+  ensureManagerMonth(account, managerMonth, { date, forWrite: true });
   const quantityUnits = toRiceAdjustmentUnits(rawQuantity);
   const quantity = fromRiceUnits(quantityUnits);
   const idempotencyKey = validateIdempotencyKey(rawIdempotencyKey);
@@ -419,6 +464,7 @@ export const updateManagerRiceContribution = async ({
   memberId,
   contributionId,
   block: requestedBlock,
+  managerMonth,
   date,
   quantity: rawQuantity,
   UserModel = User,
@@ -429,6 +475,7 @@ export const updateManagerRiceContribution = async ({
   validateObjectId(memberId);
   validateObjectId(contributionId);
   validateDate(date, "contribution date");
+  const month = ensureManagerMonth(account, managerMonth, { date, forWrite: true });
   const quantityUnits = toRiceAdjustmentUnits(rawQuantity);
   const quantity = fromRiceUnits(quantityUnits);
   const session = await startSession();
@@ -450,6 +497,7 @@ export const updateManagerRiceContribution = async ({
         member: member._id,
         block: scope.block,
         isDemo: scope.isDemo,
+        date: getMonthDateFilter(month),
       }).session(session);
       if (!existing) throw riceError("Rice contribution record not found.", 404);
 
@@ -469,6 +517,7 @@ export const updateManagerRiceContribution = async ({
 export const createManagerRiceDistribution = async ({
   account,
   block: requestedBlock,
+  managerMonth,
   date,
   quantity: rawQuantity,
   note: rawNote = "",
@@ -477,6 +526,7 @@ export const createManagerRiceDistribution = async ({
 }) => {
   const scope = getScope(account, requestedBlock);
   validateDate(date, "distribution date");
+  ensureManagerMonth(account, managerMonth, { date, forWrite: true });
   const quantity = fromRiceUnits(toRiceUnits(rawQuantity));
   if (typeof rawNote !== "string" || rawNote.trim().length > 160) {
     throw riceError("Distribution note must be 160 characters or fewer.");

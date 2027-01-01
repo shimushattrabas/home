@@ -155,11 +155,8 @@ function ManagerHome({
           type="button"
           onClick={onOpenCreditPayments}
         >
-          <span
-            className={`${styles.optionIcon} ${styles.bottomManagerIcon}`}
-            style={{ color: "#f2763a" }}
-          >
-            <CreditCard size={21} style={{ color: "#f2763a", stroke: "#f2763a" }} />
+          <span className={styles.optionIcon}>
+            <CreditCard size={21} />
           </span>
           <span className={styles.optionCopy}>
             <strong>Credit Payments</strong>
@@ -172,11 +169,8 @@ function ManagerHome({
           type="button"
           onClick={onOpenNextMonthBilling}
         >
-          <span
-            className={`${styles.optionIcon} ${styles.bottomManagerIcon}`}
-            style={{ color: "#f2763a" }}
-          >
-            <WalletCards size={21} style={{ color: "#f2763a", stroke: "#f2763a" }} />
+          <span className={styles.optionIcon}>
+            <WalletCards size={21} />
           </span>
           <span className={styles.optionCopy}>
             <strong>Next Month Billing</strong>

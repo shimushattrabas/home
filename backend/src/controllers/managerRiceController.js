@@ -29,6 +29,7 @@ export const getManagerRice = async (req, res) => {
   try {
     const data = await getManagerRiceDashboard({
       account: req.account,
+      managerMonth: req.query.month,
       block: req.query.block,
     });
     return res.status(200).json({ success: true, ...data });
@@ -42,6 +43,7 @@ export const getManagerMemberRice = async (req, res) => {
     const data = await getManagerRiceMemberDetail({
       account: req.account,
       memberId: req.params.memberId,
+      managerMonth: req.query.month,
       block: req.query.block,
     });
     return res.status(200).json({ success: true, ...data });
@@ -56,6 +58,7 @@ export const addManagerRiceContribution = async (req, res) => {
       account: req.account,
       memberId: req.params.memberId,
       block: req.body?.block,
+      managerMonth: req.query.month,
       date: req.body?.date,
       quantity: req.body?.quantity,
       idempotencyKey: req.body?.idempotencyKey,
@@ -77,6 +80,7 @@ export const editManagerRiceContribution = async (req, res) => {
       memberId: req.params.memberId,
       contributionId: req.params.contributionId,
       block: req.body?.block,
+      managerMonth: req.query.month,
       date: req.body?.date,
       quantity: req.body?.quantity,
     });
@@ -93,6 +97,7 @@ export const getManagerRiceDistributionHistory = async (req, res) => {
   try {
     const data = await getManagerRiceDistributions({
       account: req.account,
+      managerMonth: req.query.month,
       block: req.query.block,
     });
     return res.status(200).json({ success: true, ...data });
@@ -106,6 +111,7 @@ export const addManagerRiceDistribution = async (req, res) => {
     const result = await createManagerRiceDistribution({
       account: req.account,
       block: req.body?.block,
+      managerMonth: req.query.month,
       date: req.body?.date,
       quantity: req.body?.quantity,
       note: req.body?.note,

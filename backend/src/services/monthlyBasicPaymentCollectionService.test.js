@@ -69,13 +69,15 @@ const createModels = () => {
   let nextId = 200;
   const OverviewModel = {
     find(filter) {
-      return makeQuery(() => filter.isDemo === state.report.isDemo && filter.published
+      return makeQuery(() => filter.isDemo === state.report.isDemo &&
+        filter.published && (!filter.month || filter.month === state.report.month)
         ? [state.report]
         : []);
     },
     findOne(filter) {
       return makeQuery(() => (
         filter.nextMonth === state.report.nextMonth &&
+        filter.month === state.report.month &&
         filter.isDemo === state.report.isDemo &&
         filter.published === state.report.published
           ? state.report
@@ -138,6 +140,7 @@ test("collection overview shows both blocks and computes each outstanding balanc
   const models = createModels();
   const result = await getManagerMonthlyBasicPaymentCollection({
     account: manager(),
+    managerMonth: "2026-12",
     OverviewModel: models.OverviewModel,
     CollectionModel: models.CollectionModel,
   });
@@ -150,11 +153,25 @@ test("collection overview shows both blocks and computes each outstanding balanc
   assert.equal(result.months[0].blocks[1].members[0].remaining, 80);
 });
 
+test("collection overview does not fall back to a report published by a prior manager month", async () => {
+  const models = createModels();
+  const result = await getManagerMonthlyBasicPaymentCollection({
+    account: manager(),
+    managerMonth: "2027-01",
+    OverviewModel: models.OverviewModel,
+    CollectionModel: models.CollectionModel,
+  });
+
+  assert.equal(result.managerMonth, "2027-01");
+  assert.deepEqual(result.months, []);
+});
+
 test("only the publisher can record a payment and overpayment is rejected", async () => {
   const models = createModels();
   const params = {
     account: manager(),
     billingMonth: "2027-01",
+    managerMonth: "2026-12",
     memberId: MEMBER_A,
     amount: 70,
     date: "2026-12-24",
@@ -184,6 +201,14 @@ test("only the publisher can record a payment and overpayment is rejected", asyn
     }),
     { statusCode: 403 }
   );
+  await assert.rejects(
+    createManagerMonthlyBasicPaymentCollection({
+      ...params,
+      account: { ...manager(), managerClosedMonths: ["2026-12"] },
+      idempotencyKey: "collection-request-004",
+    }),
+    { statusCode: 409 }
+  );
 });
 
 test("member details return dated installments and collector permission", async () => {
@@ -191,6 +216,7 @@ test("member details return dated installments and collector permission", async 
   const result = await getManagerMonthlyBasicPaymentMember({
     account: manager(OTHER_ACCOUNT),
     billingMonth: "2027-01",
+    managerMonth: "2026-12",
     memberId: MEMBER_A,
     OverviewModel: models.OverviewModel,
     CollectionModel: models.CollectionModel,
@@ -201,4 +227,16 @@ test("member details return dated installments and collector permission", async 
   assert.equal(result.member.remaining, 70);
   assert.equal(result.payments[0].date, "2026-12-20");
   assert.equal(result.payments[0].amount, 30);
+
+  await assert.rejects(
+    getManagerMonthlyBasicPaymentMember({
+      account: manager(OTHER_ACCOUNT),
+      billingMonth: "2027-01",
+      managerMonth: "2027-01",
+      memberId: MEMBER_A,
+      OverviewModel: models.OverviewModel,
+      CollectionModel: models.CollectionModel,
+    }),
+    { statusCode: 404 }
+  );
 });

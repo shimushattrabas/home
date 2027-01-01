@@ -16,10 +16,13 @@ import {
   updateManagerMealCheckIn,
 } from "../controllers/mealCheckInController.js";
 import {
+  addManagerAdditionalMealIncome,
   addManagerMemberDeposit,
+  editManagerAdditionalMealIncome,
   editManagerMemberDeposit,
   getManagerMealBalance,
   getManagerMemberMealBalanceDetail,
+  removeManagerAdditionalMealIncome,
   removeManagerMemberDeposit,
 } from "../controllers/managerMealBalanceController.js";
 import {
@@ -118,6 +121,9 @@ router.route("/check-ins/:id")
 router.post("/check-ins/:id/confirm", authMiddleware, confirmManagerMealCheckIn);
 router.get("/meal-balance", authMiddleware, getManagerMealBalance);
 router.get("/meal-balance/:memberId", authMiddleware, getManagerMemberMealBalanceDetail);
+router.post("/meal-balance/additional-income", authMiddleware, addManagerAdditionalMealIncome);
+router.put("/meal-balance/additional-income/:incomeId", authMiddleware, editManagerAdditionalMealIncome);
+router.delete("/meal-balance/additional-income/:incomeId", authMiddleware, removeManagerAdditionalMealIncome);
 router.post("/meal-balance/:memberId/deposits", authMiddleware, addManagerMemberDeposit);
 router.put("/meal-balance/:memberId/deposits/:depositId", authMiddleware, editManagerMemberDeposit);
 router.delete("/meal-balance/:memberId/deposits/:depositId", authMiddleware, removeManagerMemberDeposit);

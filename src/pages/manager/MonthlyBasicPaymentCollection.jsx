@@ -69,7 +69,12 @@ function MemberAvatar({ member }) {
   );
 }
 
-function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
+function MonthlyBasicPaymentCollection({
+  apiBase = "/api/manager",
+  managerMonth,
+  managerClosed = false,
+  onBack,
+}) {
   const reduceMotion = useReducedMotion();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -84,11 +89,14 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
   const [saving, setSaving] = useState(false);
   const [paymentError, setPaymentError] = useState("");
   const [notice, setNotice] = useState("");
-  const activeMonth = selectedMonth || data?.months?.[0]?.billingMonth || "";
+  const activeMonth = managerMonth
+    ? data?.months?.find((month) => month.sourceMonth === managerMonth)?.billingMonth || ""
+    : selectedMonth || data?.months?.[0]?.billingMonth || "";
 
   const loadCollection = useCallback(async () => {
     setError("");
-    const result = await apiRequest(`${apiBase}/monthly-basic-payments`);
+    const query = managerMonth ? `?month=${encodeURIComponent(managerMonth)}` : "";
+    const result = await apiRequest(`${apiBase}/monthly-basic-payments${query}`);
     setData(result);
     setSelectedMonth((current) => (
       result.months?.some((month) => month.billingMonth === current)
@@ -96,7 +104,7 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
         : result.months?.[0]?.billingMonth || ""
     ));
     return result;
-  }, [apiBase]);
+  }, [apiBase, managerMonth]);
 
   useEffect(() => {
     let active = true;
@@ -122,7 +130,7 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
     setDetailError("");
     setDetailLoading(true);
     apiRequest(
-      `${apiBase}/monthly-basic-payments/${encodeURIComponent(activeMonth)}/members/${encodeURIComponent(selectedMemberId)}`
+      `${apiBase}/monthly-basic-payments/${encodeURIComponent(activeMonth)}/members/${encodeURIComponent(selectedMemberId)}?month=${encodeURIComponent(managerMonth || "")}`
     )
       .then((result) => { if (active) setDetail(result); })
       .catch((loadError) => {
@@ -130,11 +138,13 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
       })
       .finally(() => { if (active) setDetailLoading(false); });
     return () => { active = false; };
-  }, [activeMonth, apiBase, selectedMemberId]);
+  }, [activeMonth, apiBase, managerMonth, selectedMemberId]);
 
   const report = useMemo(() => (
-    data?.months?.find((month) => month.billingMonth === activeMonth) || null
-  ), [data, activeMonth]);
+    data?.months?.find((month) => (
+      month.billingMonth === activeMonth && (!managerMonth || month.sourceMonth === managerMonth)
+    )) || null
+  ), [data, activeMonth, managerMonth]);
 
   const openMember = (memberId) => {
     setSelectedMemberId(memberId);
@@ -171,7 +181,7 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
     setSaving(true);
     try {
       await apiRequest(
-        `${apiBase}/monthly-basic-payments/${encodeURIComponent(activeMonth)}/members/${encodeURIComponent(selectedMemberId)}/payments`,
+        `${apiBase}/monthly-basic-payments/${encodeURIComponent(activeMonth)}/members/${encodeURIComponent(selectedMemberId)}/payments?month=${encodeURIComponent(managerMonth || "")}`,
         {
           method: "POST",
           body: { amount: parsedAmount, date, idempotencyKey: createRequestKey() },
@@ -181,7 +191,7 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
       setNotice("Payment recorded.");
       const [updatedDetail] = await Promise.all([
         apiRequest(
-          `${apiBase}/monthly-basic-payments/${encodeURIComponent(activeMonth)}/members/${encodeURIComponent(selectedMemberId)}`
+          `${apiBase}/monthly-basic-payments/${encodeURIComponent(activeMonth)}/members/${encodeURIComponent(selectedMemberId)}?month=${encodeURIComponent(managerMonth || "")}`
         ),
         loadCollection(),
       ]);
@@ -228,7 +238,7 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
         </button>
       </header>
 
-      {data?.months?.length > 0 && (
+      {!managerMonth && data?.months?.length > 0 && (
         <label className={styles.monthPicker}>
           <span>Payment month</span>
           <select
@@ -246,7 +256,11 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
       )}
 
       {!data?.months?.length ? (
-        <div className={styles.state}>No published Monthly Basic Payment bills are available to collect.</div>
+        <div className={styles.state}>
+          {managerMonth
+            ? `No Monthly Basic Payment bill has been published by the ${formatMonth(managerMonth)} manager yet.`
+            : "No published Monthly Basic Payment bills are available to collect."}
+        </div>
       ) : (
         <AnimatePresence mode="wait" initial={false}>
           {!selectedMemberId ? (
@@ -265,7 +279,7 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
                   {formatMonth(report?.sourceMonth || "")} manager
                 </span>
               </div>
-              {report?.canCollect && (
+              {report?.canCollect && !managerClosed && (
                 <p className={styles.collectorNote}>You published this bill and can record its collections.</p>
               )}
               {["A", "B"].map((block) => {
@@ -342,7 +356,7 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
                     <article><span>Still due</span><strong>{formatMoney(detail.member.remaining)}</strong></article>
                   </section>
 
-                  {report?.canCollect ? (
+                  {report?.canCollect && !managerClosed ? (
                     <form className={styles.paymentForm} onSubmit={submitPayment}>
                       <h2>Record a payment</h2>
                       <label>
@@ -381,7 +395,9 @@ function MonthlyBasicPaymentCollection({ apiBase = "/api/manager", onBack }) {
                     </form>
                   ) : (
                     <p className={styles.permissionNote}>
-                      Only the manager who published this bill can record its collections.
+                      {managerClosed
+                        ? "This manager month is closed; payment collection is read-only."
+                        : "Only the manager who published this bill can record its collections."}
                     </p>
                   )}
 

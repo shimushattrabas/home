@@ -4,6 +4,7 @@ import MonthlyBasicOverview from "../models/MonthlyBasicOverview.js";
 import MonthlyBasicPaymentCollection from "../models/MonthlyBasicPaymentCollection.js";
 import { getDateKeyInTimeZone } from "../utils/date.js";
 import { hasManagerAccess } from "../utils/managerAccess.js";
+import { getCurrentManagerMonth, isValidManagerMonth } from "../utils/managerAssignmentRules.js";
 
 const BLOCKS = ["A", "B"];
 const BUSINESS_TIME_ZONE = "Asia/Dhaka";
@@ -40,12 +41,32 @@ const getCollectorPermission = (account, report) => (
   String(report.publishedBy) === String(account?._id)
 );
 
-const getPublishedReport = async ({ billingMonth, isDemo, OverviewModel, session }) => {
+const ensureManagerMonth = (account, requestedMonth, { now = new Date(), forWrite = false } = {}) => {
+  const month = requestedMonth || getCurrentManagerMonth(now);
+  if (!isValidManagerMonth(month)) throw collectionError("Choose a valid manager month.");
+  if (account?.managerMonths?.length && !account.managerMonths.includes(month)) {
+    throw collectionError("The selected month is outside your manager assignment.", 403);
+  }
+  if (forWrite && account?.managerClosedMonths?.includes(month)) {
+    throw collectionError("This manager month is closed; payment collection is read-only.", 409);
+  }
+  return month;
+};
+
+const getPublishedReport = async ({
+  billingMonth,
+  managerMonth,
+  isDemo,
+  OverviewModel,
+  session,
+}) => {
   if (typeof billingMonth !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(billingMonth)) {
     throw collectionError("Choose a valid payment month.");
   }
+  if (!isValidManagerMonth(managerMonth)) throw collectionError("Choose a valid manager month.");
   let query = OverviewModel.findOne({
     nextMonth: billingMonth,
+    month: managerMonth,
     isDemo,
     published: true,
   });
@@ -117,12 +138,15 @@ const validateIdempotencyKey = (value) => {
 
 export const getManagerMonthlyBasicPaymentCollection = async ({
   account,
+  managerMonth: requestedManagerMonth,
+  now = new Date(),
   OverviewModel = MonthlyBasicOverview,
   CollectionModel = MonthlyBasicPaymentCollection,
 }) => {
   ensureCollectionAccess(account);
+  const managerMonth = ensureManagerMonth(account, requestedManagerMonth, { now });
   const isDemo = Boolean(account.isDemo);
-  const reports = await OverviewModel.find({ isDemo, published: true })
+  const reports = await OverviewModel.find({ isDemo, published: true, month: managerMonth })
     .select("_id month nextMonth publishedAt publishedBy members")
     .sort({ nextMonth: -1 })
     .lean();
@@ -143,6 +167,7 @@ export const getManagerMonthlyBasicPaymentCollection = async ({
 
   return {
     success: true,
+    managerMonth,
     months: reports.map((report) => {
       const reportId = String(report._id);
       const membersByBlock = new Map(BLOCKS.map((block) => [block, []]));
@@ -184,16 +209,20 @@ export const getManagerMonthlyBasicPaymentCollection = async ({
 export const getManagerMonthlyBasicPaymentMember = async ({
   account,
   billingMonth,
+  managerMonth: requestedManagerMonth,
+  now = new Date(),
   memberId,
   OverviewModel = MonthlyBasicOverview,
   CollectionModel = MonthlyBasicPaymentCollection,
 }) => {
   ensureCollectionAccess(account);
+  const managerMonth = ensureManagerMonth(account, requestedManagerMonth, { now });
   if (!mongoose.isObjectIdOrHexString(memberId)) {
     throw collectionError("Choose a valid member.", 400);
   }
   const report = await getPublishedReport({
     billingMonth,
+    managerMonth,
     isDemo: Boolean(account.isDemo),
     OverviewModel,
   });
@@ -207,6 +236,7 @@ export const getManagerMonthlyBasicPaymentMember = async ({
 
   return {
     success: true,
+    managerMonth,
     billingMonth: report.nextMonth,
     sourceMonth: report.month,
     canCollect: getCollectorPermission(account, report),
@@ -228,6 +258,7 @@ export const getManagerMonthlyBasicPaymentMember = async ({
 export const createManagerMonthlyBasicPaymentCollection = async ({
   account,
   billingMonth,
+  managerMonth: requestedManagerMonth,
   memberId,
   amount: rawAmount,
   date: rawDate,
@@ -238,6 +269,7 @@ export const createManagerMonthlyBasicPaymentCollection = async ({
   startSession = () => mongoose.startSession(),
 }) => {
   ensureCollectionAccess(account);
+  const managerMonth = ensureManagerMonth(account, requestedManagerMonth, { now, forWrite: true });
   if (!mongoose.isObjectIdOrHexString(memberId)) {
     throw collectionError("Choose a valid member.", 400);
   }
@@ -252,6 +284,7 @@ export const createManagerMonthlyBasicPaymentCollection = async ({
     await session.withTransaction(async () => {
       const report = await getPublishedReport({
         billingMonth,
+        managerMonth,
         isDemo,
         OverviewModel,
         session,

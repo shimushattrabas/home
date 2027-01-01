@@ -270,6 +270,49 @@ test("roadmap tasks and manager type follow each assigned month's Main/Sub role"
   assert.equal(result.monthlyRoadmaps[1].managerType, "sub");
   assert.equal(result.monthlyRoadmaps[0].tasks[0].id, "next-month-billing");
   assert.equal(result.monthlyRoadmaps[1].tasks[0].id, "manage-meals");
+  assert.deepEqual(
+    result.monthlyRoadmaps[1].tasks.map((task) => task.id),
+    ["manage-meals", "manage-rice"]
+  );
+});
+
+test("sub-manager can close after their tasks without collecting every bill or market credit", async () => {
+  const models = createModels({
+    allPaymentsCollected: false,
+    creditExpenses: [{
+      category: "raw-market",
+      creditAmount: 45,
+      date: "2026-12-20",
+    }],
+  });
+  models.state.assignment.managerTypeByMonth = [
+    { month: "2026-12", managerType: "sub" },
+  ];
+  models.MealCheckInModel = {
+    find: () => makeQuery(() => [{ _id: "check-in" }]),
+  };
+  models.RiceContributionModel = {
+    find: () => makeQuery(() => [
+      { _id: "rice-a", member: MEMBER_A },
+      { _id: "rice-b", member: MEMBER_B },
+    ]),
+  };
+
+  const roadmap = await getManagerMonthlyRoadmap({
+    account: manager(),
+    now: NOW,
+    ...modelsAsParams(models),
+  });
+  assert.deepEqual(roadmap.tasks.map((task) => task.id), ["manage-meals", "manage-rice"]);
+  assert.equal(roadmap.canCloseMonth, true);
+
+  const result = await retireManagerForMonth({
+    account: manager(),
+    now: NOW,
+    ...modelsAsParams(models),
+  });
+  assert.equal(result.monthClosed, true);
+  assert.equal(models.state.report.lockedAt, null);
 });
 
 test("closing an intermediate month locks it without ending the manager assignment", async () => {

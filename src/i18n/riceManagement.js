@@ -65,6 +65,7 @@ const riceManagementMessages = {
     invalidQuantity: "Enter a non-zero quantity with no more than four decimal places.",
     contributionSaved: "Rice contribution saved.",
     distributionSaved: "Rice distribution saved.",
+    monthClosedNotice: "This manager month is closed. Rice records are read-only.",
     contributionEmpty: "No rice contributions recorded for this member yet.",
     distributionEmpty: "No rice distributions recorded yet.",
     activeMemberEmpty: "No active members in this block.",

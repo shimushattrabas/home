@@ -180,6 +180,87 @@
   line-height: 1.5;
 }
 
+.additionalIncomeSection {
+  margin: 12px 0 18px;
+  padding: 14px;
+  border: 1px solid var(--dash-border, #dce8df);
+  border-radius: 15px;
+  background: var(--dash-surface, #fff);
+}
+
+.additionalIncomeHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.additionalIncomeHeader h2 {
+  margin: 0;
+  color: var(--dash-text, #24352c);
+  font-size: 17px;
+  font-weight: 850;
+}
+
+.additionalIncomeHeader p {
+  margin: 4px 0 0;
+  color: var(--dash-text-soft, #66776c);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.additionalIncomeList {
+  display: grid;
+  gap: 7px;
+}
+
+.additionalIncomeRecord {
+  overflow: hidden;
+  border: 1px solid var(--dash-border, #dde8e0);
+  border-radius: 11px;
+  background: var(--dash-surface, #fff);
+}
+
+.additionalIncomeButton {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto 17px;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 0;
+  background: transparent;
+  color: var(--dash-text, #24352c);
+  text-align: left;
+  cursor: pointer;
+}
+
+.additionalIncomeButton > svg:last-child {
+  color: var(--dash-text-muted, #849188);
+  transition: transform 160ms ease;
+}
+
+.additionalIncomeButton > .openArrow {
+  transform: rotate(90deg);
+}
+
+.additionalSourceLabel {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--dash-status-info-bg, #edf5ff);
+  color: var(--dash-status-info-text, #245c91);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.closedMonthNote {
+  margin: 8px 0;
+  color: var(--dash-text-muted, #849188);
+  font-size: 11px;
+}
+
 .stateCard,
 .emptyHistory {
   padding: 18px;
@@ -657,6 +738,29 @@
   font-weight: 750;
 }
 
+.dateInput {
+  width: 100%;
+  min-height: 40px;
+  margin-bottom: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--dash-border, #cbd6cf);
+  border-radius: 10px;
+  background: var(--dash-surface-raised, #f8faf9);
+  color: var(--dash-text, #24352c);
+  font: inherit;
+  font-size: 13px;
+}
+
+.dateInput:focus {
+  border-color: var(--dash-primary, #32834e);
+  outline: 0;
+  box-shadow: 0 0 0 3px var(--dash-focus, #32834e20);
+}
+
+.dateInput + .amountHelp {
+  margin-bottom: 13px;
+}
+
 .amountInput {
   display: flex;
   align-items: center;
@@ -801,6 +905,10 @@
   .accountingNote {
     margin-bottom: 14px;
     padding: 9px 10px;
+  }
+
+  .additionalIncomeHeader {
+    flex-direction: column;
   }
 
   .memberSummary {

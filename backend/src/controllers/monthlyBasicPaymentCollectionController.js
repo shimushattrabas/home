@@ -22,7 +22,10 @@ const serializePayment = (payment) => ({
 
 export const getManagerMonthlyBasicPaymentCollectionController = async (req, res) => {
   try {
-    const data = await getManagerMonthlyBasicPaymentCollection({ account: req.account });
+    const data = await getManagerMonthlyBasicPaymentCollection({
+      account: req.account,
+      managerMonth: req.query.month,
+    });
     return res.status(200).json(data);
   } catch (error) {
     return respondWithError(res, error, "Unable to load monthly payment collection");
@@ -34,6 +37,7 @@ export const getManagerMonthlyBasicPaymentMemberController = async (req, res) =>
     const data = await getManagerMonthlyBasicPaymentMember({
       account: req.account,
       billingMonth: req.params.billingMonth,
+      managerMonth: req.query.month,
       memberId: req.params.memberId,
     });
     return res.status(200).json(data);
@@ -47,6 +51,7 @@ export const addManagerMonthlyBasicPaymentCollectionController = async (req, res
     const result = await createManagerMonthlyBasicPaymentCollection({
       account: req.account,
       billingMonth: req.params.billingMonth,
+      managerMonth: req.query.month,
       memberId: req.params.memberId,
       amount: req.body?.amount,
       date: req.body?.date,

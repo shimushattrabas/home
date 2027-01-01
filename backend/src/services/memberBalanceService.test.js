@@ -78,6 +78,54 @@ test("summarizes member deposits, bill installments and remaining dues", async (
   assert.equal(result.deposits.length, 2);
 });
 
+test("keeps a January meal account separate from the December data used by its bill", async () => {
+  const memberId = "000000000000000000000001";
+  const reportId = "000000000000000000000002";
+  const report = {
+    _id: reportId,
+    month: "2026-12",
+    nextMonth: "2027-01",
+    published: true,
+    lockedAt: new Date("2027-01-01T00:00:00.000Z"),
+    members: [{
+      member: memberId,
+      basicPayment: 100,
+      mealDeposit: 1500,
+      mealBalance: 1200,
+      mealRate: 10,
+      mealCount: 30,
+      minimumMealCount: 0,
+      countedMealCount: 30,
+      mealCost: 300,
+      riceConsumed: 0,
+      riceDeposited: 0,
+      riceBalance: 0,
+      houseRent: 100,
+    }],
+  };
+  const result = await getMemberBalance({
+    account: { isDemo: false, user: { _id: memberId } },
+    now: new Date("2027-01-01T06:00:00.000Z"),
+    DepositModel: {
+      find: () => makeQuery([
+        { _id: "dec-deposit", amount: 1500, date: "2026-12-21" },
+      ]),
+    },
+    OverviewModel: {
+      find: () => makeQuery([report]),
+    },
+    CollectionModel: {
+      find: () => makeQuery([]),
+    },
+  });
+
+  assert.equal(result.meta.currentMonth, "2027-01");
+  assert.equal(result.summary.currentMonthDeposited, 0);
+  assert.deepEqual(result.mealDepositsByMonth, { "2026-12": 1500 });
+  assert.equal(result.bills[0].sourceMonth, "2026-12");
+  assert.equal(result.bills[0].mealDeposit, 1500);
+});
+
 test("requires a linked member profile", async () => {
   await assert.rejects(
     getMemberBalance({ account: { isDemo: false, user: null } }),

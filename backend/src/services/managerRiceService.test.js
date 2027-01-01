@@ -58,6 +58,13 @@ const matchesBlock = (record, filter) => {
   return true;
 };
 
+const matchesDate = (record, filter) => (
+  !filter.date || (
+    record.date >= filter.date.$gte &&
+    record.date <= filter.date.$lte
+  )
+);
+
 const createModels = ({ members = [], contributions = [], distributions = [] } = {}) => {
   const state = {
     members: structuredClone(members),
@@ -81,6 +88,7 @@ const createModels = ({ members = [], contributions = [], distributions = [] } =
       return makeQuery(() => state.contributions.filter((record) => (
         (filter.isDemo === undefined || record.isDemo === filter.isDemo) &&
         matchesBlock(record, filter) &&
+        matchesDate(record, filter) &&
         (!filter.member || String(record.member) === String(filter.member))
       )));
     },
@@ -119,7 +127,8 @@ const createModels = ({ members = [], contributions = [], distributions = [] } =
     find(filter) {
       return makeQuery(() => state.distributions.filter((record) => (
         (filter.isDemo === undefined || record.isDemo === filter.isDemo) &&
-        matchesBlock(record, filter)
+        matchesBlock(record, filter) &&
+        matchesDate(record, filter)
       )));
     },
     findOne(filter) {
@@ -192,6 +201,7 @@ const contribution = (id, memberId, quantity, date, overrides = {}) => ({
 const distribution = (id, quantity, date, overrides = {}) => ({
   _id: id,
   block: "A",
+  managerMonth: "2026-12",
   quantity,
   date,
   note: "",
@@ -215,6 +225,7 @@ test("rice dashboard totals all contributions and preserves a negative balance",
   });
   const result = await getManagerRiceDashboard({
     account: manager,
+    managerMonth: "2026-12",
     UserModel: models.UserModel,
     ContributionModel: models.ContributionModel,
     DistributionModel: models.DistributionModel,
@@ -231,6 +242,54 @@ test("rice dashboard totals all contributions and preserves a negative balance",
   assert.deepEqual(result.blocks.map(({ block }) => block), ["A"]);
   assert.equal(result.blocks[0].members[0].totalContributed, 4.5);
   assert.equal(result.blocks[0].members.length, 1);
+});
+
+test("rice dashboard and histories are isolated to the selected manager month", async () => {
+  const models = createModels({
+    members: [member(MEMBER_A, "A")],
+    contributions: [
+      contribution(CONTRIBUTION_A, MEMBER_A, 8, "2026-12-20"),
+      contribution("000000000000000000000102", MEMBER_A, 2, "2027-01-02"),
+    ],
+    distributions: [
+      distribution(DISTRIBUTION_A, 5, "2026-12-20"),
+      distribution("000000000000000000000202", 1, "2027-01-02"),
+    ],
+  });
+  const [dashboard, detail, history] = await Promise.all([
+    getManagerRiceDashboard({
+      account: manager,
+      managerMonth: "2027-01",
+      UserModel: models.UserModel,
+      ContributionModel: models.ContributionModel,
+      DistributionModel: models.DistributionModel,
+    }),
+    getManagerRiceMemberDetail({
+      account: manager,
+      managerMonth: "2027-01",
+      memberId: MEMBER_A,
+      block: "A",
+      UserModel: models.UserModel,
+      ContributionModel: models.ContributionModel,
+    }),
+    getManagerRiceDistributions({
+      account: manager,
+      managerMonth: "2027-01",
+      block: "A",
+      ContributionModel: models.ContributionModel,
+      DistributionModel: models.DistributionModel,
+    }),
+  ]);
+
+  assert.deepEqual(dashboard.summary, {
+    totalCollected: 2,
+    totalDistributed: 1,
+    remainingBalance: 1,
+  });
+  assert.equal(detail.member.totalContributed, 2);
+  assert.deepEqual(detail.contributions.map(({ date }) => date), ["2027-01-02"]);
+  assert.equal(history.distributions.length, 1);
+  assert.equal(history.distributions[0].date, "2027-01-02");
 });
 
 test("admin access can select Block B without including Block A inventory", async () => {
@@ -253,6 +312,7 @@ test("admin access can select Block B without including Block A inventory", asyn
       isDemo: false,
     },
     block: "B",
+    managerMonth: "2026-12",
     UserModel: models.UserModel,
     ContributionModel: models.ContributionModel,
     DistributionModel: models.DistributionModel,
@@ -289,6 +349,7 @@ test("rice member detail returns newest history and a backend-calculated total",
     account: manager,
     memberId: MEMBER_A,
     block: "A",
+    managerMonth: "2026-12",
     UserModel: models.UserModel,
     ContributionModel: models.ContributionModel,
   });
@@ -302,6 +363,7 @@ test("rice contributions persist idempotently and validate member, date, and qua
   const input = {
     account: manager,
     block: "A",
+    managerMonth: "2026-12",
     memberId: MEMBER_A,
     date: "2026-12-21",
     quantity: 0.75,
@@ -327,6 +389,18 @@ test("rice contributions persist idempotently and validate member, date, and qua
     createManagerRiceContribution({ ...input, date: "2026-02-30", idempotencyKey: "rice-contribution-3" }),
     { statusCode: 400 }
   );
+  await assert.rejects(
+    createManagerRiceContribution({ ...input, date: "2027-01-01", idempotencyKey: "rice-contribution-4" }),
+    { statusCode: 400 }
+  );
+  await assert.rejects(
+    createManagerRiceContribution({
+      ...input,
+      account: { ...manager, managerClosedMonths: ["2026-12"] },
+      idempotencyKey: "rice-contribution-5",
+    }),
+    { statusCode: 409 }
+  );
 });
 
 test("rice distributions allow deficits, retain notes, and calculate running totals", async () => {
@@ -337,6 +411,7 @@ test("rice distributions allow deficits, retain notes, and calculate running tot
   const input = {
     account: manager,
     block: "A",
+    managerMonth: "2026-12",
     date: "2026-12-21",
     quantity: 2.5,
     note: "Evening rice",
@@ -348,6 +423,7 @@ test("rice distributions allow deficits, retain notes, and calculate running tot
   const history = await getManagerRiceDistributions({
     account: manager,
     block: "A",
+    managerMonth: "2026-12",
     ContributionModel: models.ContributionModel,
     DistributionModel: models.DistributionModel,
   });
@@ -436,6 +512,7 @@ test("unassigned legacy rice records are preserved but excluded from block total
   });
   const result = await getManagerRiceDashboard({
     account: manager,
+    managerMonth: "2026-12",
     UserModel: models.UserModel,
     ContributionModel: models.ContributionModel,
     DistributionModel: models.DistributionModel,

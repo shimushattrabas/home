@@ -55,6 +55,7 @@ const createModels = ({
   expenses = [],
   markets = [],
   deposits = [],
+  additionalIncomes = [],
   members = [],
   payments = [],
 } = {}) => {
@@ -62,6 +63,7 @@ const createModels = ({
     expenses: structuredClone(expenses),
     markets: structuredClone(markets),
     deposits: structuredClone(deposits),
+    additionalIncomes: structuredClone(additionalIncomes),
     members: structuredClone(members),
     payments: structuredClone(payments),
   };
@@ -204,6 +206,13 @@ const createModels = ({
       )));
     },
   };
+  const IncomeModel = {
+    find(filter) {
+      return makeQuery(() => state.additionalIncomes.filter((income) => (
+        income.isDemo === filter.isDemo
+      )));
+    },
+  };
   return {
     state,
     ExpenseModel,
@@ -212,6 +221,7 @@ const createModels = ({
     LockModel,
     UserModel,
     DepositModel,
+    IncomeModel,
     startSession,
   };
 };
@@ -254,6 +264,8 @@ test("dashboard totals expenses by category and subtracts cash, not credit, from
 
   assert.deepEqual(result.summary, {
     totalDeposited: 1500.5,
+    memberDeposits: 1500.5,
+    additionalIncome: 0,
     totalMealExpenses: 245.5,
     totalCashExpenses: 125.5,
     totalCreditExpenses: 120,
@@ -264,6 +276,64 @@ test("dashboard totals expenses by category and subtracts cash, not credit, from
   assert.equal(result.categories.other.total, 0);
   assert.equal(result.markets.length, 1);
   assert.equal(result.markets[0].isLegacy, true);
+});
+
+test("additional meal income increases the shared meal fund but not member deposits", async () => {
+  const models = createModels({
+    members: [member],
+    deposits: [{
+      user: USER_A,
+      amount: 1000,
+      date: "2026-12-01",
+      isDemo: false,
+    }],
+    additionalIncomes: [{
+      amount: 250,
+      date: "2026-12-02",
+      isDemo: false,
+    }],
+  });
+
+  const result = await getManagerMealExpenseDashboard({
+    account: manager(),
+    ...models,
+  });
+
+  assert.equal(result.selectedMonth, "2026-12");
+  assert.equal(result.summary.memberDeposits, 1000);
+  assert.equal(result.summary.additionalIncome, 250);
+  assert.equal(result.summary.totalDeposited, 1250);
+  assert.equal(result.summary.currentMealBalance, 1250);
+});
+
+test("an explicitly selected month with no records starts with zero meal funds", async () => {
+  const models = createModels({
+    members: [member],
+    deposits: [{
+      user: USER_A,
+      amount: 1000,
+      date: "2026-12-01",
+      isDemo: false,
+    }],
+    additionalIncomes: [{
+      amount: 250,
+      date: "2026-12-02",
+      isDemo: false,
+    }],
+    expenses: [expense(EXPENSE_A, "raw-market", 50, 20)],
+  });
+
+  const result = await getManagerMealExpenseDashboard({
+    account: manager(),
+    month: "2027-01",
+    ...models,
+  });
+
+  assert.equal(result.selectedMonth, "2027-01");
+  assert.equal(result.summary.totalDeposited, 0);
+  assert.equal(result.summary.totalMealExpenses, 0);
+  assert.equal(result.summary.currentMealBalance, 0);
+  assert.equal(result.markets.length, 0);
 });
 
 test("dashboard combines old records by date and new market items without losing amounts", async () => {

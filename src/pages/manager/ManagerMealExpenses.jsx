@@ -335,7 +335,7 @@ function MarketCard({ market, expanded, busy, onToggle, onEdit, onDelete }) {
   );
 }
 
-function ManagerMealExpenses({ apiBase = "/api/manager", onBack }) {
+function ManagerMealExpenses({ apiBase = "/api/manager", managerMonth = "", onBack }) {
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -348,11 +348,13 @@ function ManagerMealExpenses({ apiBase = "/api/manager", onBack }) {
   const [notice, setNotice] = useState("");
 
   const loadExpenses = useCallback(async () => {
-    const data = await apiRequest(`${apiBase}/meal-expenses`);
+    const data = await apiRequest(
+      `${apiBase}/meal-expenses?month=${encodeURIComponent(managerMonth)}`
+    );
     setDashboard(data);
     setLoadError("");
     return data;
-  }, [apiBase]);
+  }, [apiBase, managerMonth]);
 
   useEffect(() => {
     let active = true;
@@ -474,7 +476,7 @@ function ManagerMealExpenses({ apiBase = "/api/manager", onBack }) {
         <SummaryCard label="Current Meal Balance" value={summary ? formatMoney(summary.currentMealBalance) : "—"} Icon={CircleDollarSign} tone="balance" />
       </section>
       <p className={styles.balanceNote}>
-        Meal balance is recorded deposits minus cash expenses and credit payments actually made. Unpaid credit is not deducted.
+        Meal balance includes member deposits and অতিরিক্ত funds, minus cash expenses and credit payments assigned to this month. Unpaid credit is not deducted.
       </p>
 
       <section className={styles.marketSection} aria-labelledby="market-section-title">

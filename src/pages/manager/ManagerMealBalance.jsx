@@ -21,6 +21,35 @@ import profileFallback from "../../assets/profile.png";
 import styles from "../../css/ManagerMealBalance.module.css";
 
 const BUSINESS_TIME_ZONE = "Asia/Dhaka";
+const getBusinessDateKey = () => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+};
+
+const getLastDateOfMonth = (month) => {
+  const [year, value] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, value, 0)).toISOString().slice(0, 10);
+};
+
+const withManagerMonth = (path, month) => (
+  `${path}?month=${encodeURIComponent(month)}`
+);
+
+const getMonthLabel = (month) => {
+  if (!month) return "";
+  const [year, value] = month.split("-").map(Number);
+  return new Intl.DateTimeFormat("en", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, value - 1, 1)));
+};
 
 const formatMoney = (value) => `৳${Number(value || 0).toLocaleString("en-BD", {
   minimumFractionDigits: 0,
@@ -109,7 +138,12 @@ function SummaryCard({ label, value, detail, Icon, tone }) {
   );
 }
 
-function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
+function ManagerMealBalance({
+  apiBase = "/api/manager",
+  managerMonth = "",
+  managerClosed = false,
+  onBack,
+}) {
   const reduceMotion = useReducedMotion();
   const [overview, setOverview] = useState(null);
   const [pageLoading, setPageLoading] = useState(true);
@@ -123,20 +157,25 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
   const [dialogError, setDialogError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingDepositId, setDeletingDepositId] = useState("");
+  const [activeIncomeId, setActiveIncomeId] = useState("");
+  const [deletingIncomeId, setDeletingIncomeId] = useState("");
   const [notice, setNotice] = useState("");
   const [direction, setDirection] = useState(1);
 
   const fetchOverview = useCallback(async () => {
-    const result = await apiRequest(`${apiBase}/meal-balance`);
+    const result = await apiRequest(withManagerMonth(`${apiBase}/meal-balance`, managerMonth));
     setOverview(result);
     return result;
-  }, [apiBase]);
+  }, [apiBase, managerMonth]);
 
   const fetchMemberDetail = useCallback(async (memberId) => {
-    const result = await apiRequest(`${apiBase}/meal-balance/${encodeURIComponent(memberId)}`);
+    const result = await apiRequest(withManagerMonth(
+      `${apiBase}/meal-balance/${encodeURIComponent(memberId)}`,
+      managerMonth
+    ));
     setMemberDetail(result);
     return result;
-  }, [apiBase]);
+  }, [apiBase, managerMonth]);
 
   useEffect(() => {
     let active = true;
@@ -177,6 +216,7 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
     setSelectedMemberId(memberId);
     setMemberDetail(null);
     setActiveDepositId("");
+    setActiveIncomeId("");
     setNotice("");
   };
 
@@ -185,15 +225,19 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
     setSelectedMemberId("");
     setMemberDetail(null);
     setActiveDepositId("");
+    setActiveIncomeId("");
     setDialog(null);
     setNotice("");
     setDetailError("");
   };
 
-  const openAddDialog = () => {
+  const openAddDialog = (kind = "member") => {
+    const today = getBusinessDateKey();
     setDialog({
       mode: "add",
+      kind,
       amount: "",
+      date: today.startsWith(`${managerMonth}-`) ? today : "",
       idempotencyKey: createRequestKey(),
     });
     setDialogError("");
@@ -202,8 +246,19 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
   const openEditDialog = (deposit) => {
     setDialog({
       mode: "edit",
+      kind: "member",
       depositId: deposit.id,
       amount: String(deposit.amount),
+    });
+    setDialogError("");
+  };
+
+  const openEditIncomeDialog = (income) => {
+    setDialog({
+      mode: "edit",
+      kind: "additional",
+      incomeId: income.id,
+      amount: String(income.amount),
     });
     setDialogError("");
   };
@@ -222,10 +277,22 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
     }
   };
 
+  const refreshOverviewAfterChange = async () => {
+    try {
+      await fetchOverview();
+    } catch (error) {
+      setPageError(`The funds were saved, but the latest balances could not be loaded: ${error.message}`);
+    }
+  };
+
   const submitDeposit = async (event) => {
     event.preventDefault();
-    if (!dialog || saving || !memberDetail?.member) return;
+    if (!dialog || saving || (dialog.kind === "member" && !memberDetail?.member)) return;
     setDialogError("");
+    if (managerClosed) {
+      setDialogError("This manager month is closed and read-only.");
+      return;
+    }
     const amount = Number(dialog.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
       setDialogError("Enter a positive deposit amount in BDT.");
@@ -235,22 +302,35 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
       setDialogError("Enter an amount with no more than two decimal places.");
       return;
     }
+    const month = managerMonth || overview?.meta?.selectedMonth || "";
+    if (dialog.mode === "add" && (!dialog.date || !dialog.date.startsWith(`${month}-`))) {
+      setDialogError(`Choose a deposit date in ${month}.`);
+      return;
+    }
     setSaving(true);
     try {
-      const base = `${apiBase}/meal-balance/${encodeURIComponent(selectedMemberId)}/deposits`;
-      await apiRequest(
-        dialog.mode === "add" ? base : `${base}/${encodeURIComponent(dialog.depositId)}`,
-        {
-          method: dialog.mode === "add" ? "POST" : "PUT",
-          body: dialog.mode === "add"
-            ? { amount, idempotencyKey: dialog.idempotencyKey }
-            : { amount },
-        }
-      );
+      const monthQuery = `?month=${encodeURIComponent(month)}`;
+      const isAdditional = dialog.kind === "additional";
+      const base = isAdditional
+        ? `${apiBase}/meal-balance/additional-income`
+        : `${apiBase}/meal-balance/${encodeURIComponent(selectedMemberId)}/deposits`;
+      const path = dialog.mode === "add"
+        ? `${base}${monthQuery}`
+        : `${base}/${encodeURIComponent(isAdditional ? dialog.incomeId : dialog.depositId)}${monthQuery}`;
+      await apiRequest(path, {
+        method: dialog.mode === "add" ? "POST" : "PUT",
+        body: dialog.mode === "add"
+          ? { amount, date: dialog.date, idempotencyKey: dialog.idempotencyKey }
+          : { amount },
+      });
       setDialog(null);
       setActiveDepositId("");
-      setNotice(dialog.mode === "add" ? "Deposit added." : "Deposit updated.");
-      await refreshAfterChange(selectedMemberId);
+      setActiveIncomeId("");
+      setNotice(isAdditional
+        ? (dialog.mode === "add" ? "অতিরিক্ত জমা হয়েছে।" : "অতিরিক্ত জমা আপডেট হয়েছে।")
+        : (dialog.mode === "add" ? "Deposit added." : "Deposit updated."));
+      if (isAdditional) await refreshOverviewAfterChange();
+      else await refreshAfterChange(selectedMemberId);
     } catch (error) {
       setDialogError(error.message || "Unable to save this deposit.");
     } finally {
@@ -266,7 +346,10 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
     setDetailError("");
     try {
       await apiRequest(
-        `${apiBase}/meal-balance/${encodeURIComponent(selectedMemberId)}/deposits/${encodeURIComponent(deposit.id)}`,
+        withManagerMonth(
+          `${apiBase}/meal-balance/${encodeURIComponent(selectedMemberId)}/deposits/${encodeURIComponent(deposit.id)}`,
+          managerMonth
+        ),
         { method: "DELETE" }
       );
       setActiveDepositId("");
@@ -276,6 +359,30 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
       setDetailError(error.message || "Unable to delete this deposit.");
     } finally {
       setDeletingDepositId("");
+    }
+  };
+
+  const deleteAdditionalIncome = async (income) => {
+    if (!window.confirm(`Delete the ${formatMoney(income.amount)} additional fund from ${formatDate(income.date)}?`)) {
+      return;
+    }
+    setDeletingIncomeId(income.id);
+    setPageError("");
+    try {
+      await apiRequest(
+        withManagerMonth(
+          `${apiBase}/meal-balance/additional-income/${encodeURIComponent(income.id)}`,
+          managerMonth
+        ),
+        { method: "DELETE" }
+      );
+      setActiveIncomeId("");
+      setNotice("অতিরিক্ত জমা মুছে ফেলা হয়েছে।");
+      await refreshOverviewAfterChange();
+    } catch (error) {
+      setPageError(error.message || "Unable to delete additional meal funds.");
+    } finally {
+      setDeletingIncomeId("");
     }
   };
 
@@ -298,7 +405,7 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
         <div>
           <span className={styles.eyebrow}>MANAGER TOOLS</span>
           <h1>Meal Balance</h1>
-          <p>Review member deposits and manage meal funds.</p>
+          <p>Review {getMonthLabel(managerMonth)} deposits and manage meal funds.</p>
         </div>
         {selectedMemberId ? (
           <button type="button" className={styles.backButton} onClick={backToMembers}>
@@ -317,9 +424,11 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
         <>
           <section className={styles.summaryGrid} aria-label="Meal balance summary">
             <SummaryCard
-              label="Total Deposited"
-              value={overview ? formatMoney(overview.summary?.totalDeposited) : "—"}
-              detail="Recorded member deposits"
+              label="Total Meal Funds"
+              value={overview ? formatMoney(overview.summary?.totalFundsReceived) : "—"}
+              detail={overview
+                ? `Members ${formatMoney(overview.summary?.totalDeposited)} · অতিরিক্ত ${formatMoney(overview.summary?.additionalIncome)}`
+                : "Loading saved deposits"}
               Icon={WalletCards}
               tone="collected"
             />
@@ -342,10 +451,77 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
           <div className={styles.accountingNote} role="status">
             <Info size={17} />
             <p>
-              Cash expenses and credit payments already made reduce available meal funds. Unpaid credit is reported
+              Cash expenses and credit payments assigned to this month reduce available meal funds. Unpaid credit is reported
               separately and does not reduce the balance.
             </p>
           </div>
+
+          <section className={styles.additionalIncomeSection} aria-labelledby="additional-income-title">
+            <div className={styles.additionalIncomeHeader}>
+              <div>
+                <span className={styles.eyebrow}>SHARED MEAL FUND</span>
+                <h2 id="additional-income-title">অতিরিক্ত</h2>
+                <p>এই জমা মিলে যোগ হবে, তবে কোনো সদস্যের জমার সাথে যুক্ত হবে না।</p>
+              </div>
+              {!managerClosed && (
+                <button
+                  type="button"
+                  className={styles.addButton}
+                  onClick={() => openAddDialog("additional")}
+                >
+                  <Plus size={17} />
+                  অতিরিক্ত যোগ করুন
+                </button>
+              )}
+            </div>
+            {managerClosed && (
+              <p className={styles.closedMonthNote} role="status">এই মাসের হিসাব বন্ধ; অতিরিক্ত জমা পরিবর্তন করা যাবে না।</p>
+            )}
+            {notice && <p className={styles.notice} role="status">{notice}</p>}
+            {overview?.additionalIncome?.length ? (
+              <div className={styles.additionalIncomeList}>
+                {overview.additionalIncome.map((income) => {
+                  const active = activeIncomeId === income.id;
+                  return (
+                    <article className={styles.additionalIncomeRecord} key={income.id}>
+                      <button
+                        type="button"
+                        className={styles.additionalIncomeButton}
+                        onClick={() => setActiveIncomeId(active ? "" : income.id)}
+                        aria-expanded={active}
+                      >
+                        <span className={styles.depositIcon}><WalletCards size={18} /></span>
+                        <span className={styles.depositCopy}>
+                          <strong>{formatMoney(income.amount)}</strong>
+                          <small>{formatDate(income.date)}</small>
+                        </span>
+                        <span className={styles.additionalSourceLabel}>অতিরিক্ত</span>
+                        <ArrowRight className={active ? styles.openArrow : ""} size={17} />
+                      </button>
+                      {active && !managerClosed && (
+                        <div className={styles.depositActions}>
+                          <button type="button" onClick={() => openEditIncomeDialog(income)}>
+                            <Pencil size={14} /> Edit income
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.deleteButton}
+                            onClick={() => deleteAdditionalIncome(income)}
+                            disabled={deletingIncomeId === income.id}
+                          >
+                            <Trash2 size={14} />
+                            {deletingIncomeId === income.id ? "Deleting..." : "Delete income"}
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className={styles.emptyHistory}>এই মাসে অতিরিক্ত কোনো জমা নেই।</div>
+            )}
+          </section>
         </>
       )}
 
@@ -386,13 +562,13 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
 
                   <section className={styles.memberSummary} aria-label="Member deposit summary">
                     <div className={styles.monthlyDeposits}>
-                      <span>This Month&apos;s Deposits</span>
+                      <span>{getMonthLabel(managerMonth)} Deposits</span>
                       <strong>{formatMoney(memberDetail.member.monthlyDeposits)}</strong>
-                      <small>{memberDetail.meta?.currentMonth || ""} · Asia/Dhaka</small>
+                      <small>{memberDetail.meta?.selectedMonth || managerMonth} · Asia/Dhaka</small>
                     </div>
                     <div className={styles.memberBalanceFacts}>
                       <div>
-                        <span>Total deposited</span>
+                        <span>Member deposits this month</span>
                         <strong>{formatMoney(memberDetail.member.totalDeposited)}</strong>
                       </div>
                       <div>
@@ -401,6 +577,11 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
                       </div>
                     </div>
                   </section>
+                  {managerClosed && (
+                    <p className={styles.closedMonthNote} role="status">
+                      This manager month is closed; deposits are read-only.
+                    </p>
+                  )}
 
                   <section className={styles.historySection}>
                     <div className={styles.historyHeading}>
@@ -412,6 +593,7 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
                         type="button"
                         className={styles.addButton}
                         onClick={openAddDialog}
+                        disabled={managerClosed}
                       >
                         <Plus size={17} />
                         Add Balance
@@ -439,7 +621,7 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
                                 <span className={styles.depositTime}>{formatDepositTime(deposit.createdAt)}</span>
                                 <ArrowRight className={active ? styles.openArrow : ""} size={17} />
                               </button>
-                              {active && (
+                              {active && !managerClosed && (
                                 <div className={styles.depositActions}>
                                   <button type="button" onClick={() => openEditDialog(deposit)}>
                                     <Pencil size={14} /> Edit deposit
@@ -501,7 +683,7 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
                             <small>Room {member.room}</small>
                           </span>
                           <span className={styles.memberDeposit}>
-                            <small>Total deposited</small>
+                            <small>{getMonthLabel(managerMonth)} deposited</small>
                             <strong>{formatMoney(member.totalDeposited)}</strong>
                           </span>
                           <ArrowRight size={17} className={styles.memberArrow} />
@@ -542,15 +724,41 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
             >
               <div className={styles.dialogHeading}>
                 <div>
-                  <span className={styles.eyebrow}>{dialog.mode === "add" ? "NEW DEPOSIT" : "UPDATE RECORD"}</span>
-                  <h2 id="deposit-dialog-title">{dialog.mode === "add" ? "Add Balance" : "Edit deposit"}</h2>
+                  <span className={styles.eyebrow}>
+                    {dialog.mode === "add" ? (dialog.kind === "additional" ? "অতিরিক্ত" : "NEW MEMBER DEPOSIT") : "UPDATE RECORD"}
+                  </span>
+                  <h2 id="deposit-dialog-title">
+                    {dialog.mode === "add"
+                      ? (dialog.kind === "additional" ? "অতিরিক্ত জমা" : "Add Balance")
+                      : (dialog.kind === "additional" ? "Edit additional income" : "Edit deposit")}
+                  </h2>
                 </div>
                 <button type="button" className={styles.closeButton} onClick={closeDialog} aria-label="Close dialog">
                   <X size={18} />
                 </button>
               </div>
-              <p className={styles.dialogMemberName}>{memberDetail?.member?.name}</p>
+              {dialog.kind === "member" && (
+                <p className={styles.dialogMemberName}>{memberDetail?.member?.name}</p>
+              )}
               <form onSubmit={submitDeposit}>
+                {dialog.mode === "add" && (
+                  <>
+                    <label htmlFor="deposit-date">Deposit date</label>
+                    <input
+                      className={styles.dateInput}
+                      id="deposit-date"
+                      type="date"
+                      min={`${managerMonth}-01`}
+                      max={managerMonth ? getLastDateOfMonth(managerMonth) : undefined}
+                      value={dialog.date}
+                      onChange={(event) => setDialog({ ...dialog, date: event.target.value })}
+                      required
+                    />
+                    <small className={styles.amountHelp}>
+                      Date must be within {getMonthLabel(managerMonth)}.
+                    </small>
+                  </>
+                )}
                 <label htmlFor="deposit-amount">Amount (BDT)</label>
                 <div className={styles.amountInput}>
                   <span>৳</span>
@@ -576,7 +784,11 @@ function ManagerMealBalance({ apiBase = "/api/manager", onBack }) {
                     Cancel
                   </button>
                   <button type="submit" className={styles.saveButton} disabled={saving}>
-                    {saving ? "Saving..." : dialog.mode === "add" ? "Save deposit" : "Save changes"}
+                    {saving
+                      ? "Saving..."
+                      : dialog.mode === "add"
+                        ? (dialog.kind === "additional" ? "অতিরিক্ত জমা করুন" : "Save deposit")
+                        : "Save changes"}
                   </button>
                 </div>
               </form>

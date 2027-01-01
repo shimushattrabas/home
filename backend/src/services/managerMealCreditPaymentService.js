@@ -438,13 +438,14 @@ export const getMealCreditPaymentOutflow = async ({
   month,
   session,
 }) => {
-  let query = PaymentModel.find({ isDemo: Boolean(isDemo) }).select("amount date");
+  let query = PaymentModel.find({ isDemo: Boolean(isDemo) }).select("amount date managerMonth");
   if (session) query = query.session(session);
   const payments = await query.lean();
   const filteredPayments = month
     ? payments.filter((payment) => (
-        typeof payment.date !== "string" ||
-        payment.date.startsWith(`${month}-`)
+        payment.managerMonth
+          ? payment.managerMonth === month
+          : typeof payment.date !== "string" || payment.date.startsWith(`${month}-`)
       ))
     : payments;
   return fromMinorUnits(filteredPayments.reduce(

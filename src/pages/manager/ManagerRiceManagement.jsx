@@ -51,9 +51,29 @@ const getApiErrorText = (error, fallback) => {
   return fallback;
 };
 
-const withBlockQuery = (url, block) => (
-  block ? `${url}?block=${encodeURIComponent(block)}` : url
-);
+const withRiceQuery = (url, block, managerMonth) => {
+  const query = new URLSearchParams();
+  if (block) query.set("block", block);
+  if (managerMonth) query.set("month", managerMonth);
+  const search = query.toString();
+  return search ? `${url}?${search}` : url;
+};
+
+const getMonthDateBounds = (managerMonth) => {
+  if (!managerMonth || !/^\d{4}-(0[1-9]|1[0-2])$/.test(managerMonth)) {
+    return { min: undefined, max: undefined };
+  }
+  const [year, month] = managerMonth.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { min: `${managerMonth}-01`, max: `${managerMonth}-${String(lastDay).padStart(2, "0")}` };
+};
+
+const getInitialMonthDate = (managerMonth) => {
+  const today = getDateKeyInTimeZone();
+  return managerMonth && managerMonth !== today.slice(0, 7)
+    ? `${managerMonth}-01`
+    : today;
+};
 
 const createRequestKey = () => (
   globalThis.crypto?.randomUUID?.() ||
@@ -165,8 +185,8 @@ function PageHeader({ title, description, onBack, backLabel = text.riceManagemen
   );
 }
 
-function ContributionDialog({ memberName, record, onClose, onSave, saving, error }) {
-  const [date, setDate] = useState(() => record?.date || getDateKeyInTimeZone());
+function ContributionDialog({ memberName, record, managerMonth, onClose, onSave, saving, error }) {
+  const [date, setDate] = useState(() => record?.date || getInitialMonthDate(managerMonth));
   const [quantity, setQuantity] = useState(() => record ? String(record.quantity) : "");
   const [idempotencyKey] = useState(createRequestKey);
 
@@ -184,6 +204,7 @@ function ContributionDialog({ memberName, record, onClose, onSave, saving, error
       saving={saving}
       error={error}
       date={date}
+      dateBounds={getMonthDateBounds(managerMonth)}
       setDate={setDate}
       quantity={quantity}
       setQuantity={setQuantity}
@@ -192,8 +213,8 @@ function ContributionDialog({ memberName, record, onClose, onSave, saving, error
   );
 }
 
-function DistributionDialog({ onClose, onSave, saving, error }) {
-  const [date, setDate] = useState(() => getDateKeyInTimeZone());
+function DistributionDialog({ managerMonth, onClose, onSave, saving, error }) {
+  const [date, setDate] = useState(() => getInitialMonthDate(managerMonth));
   const [quantity, setQuantity] = useState("");
   const [note, setNote] = useState("");
   const [idempotencyKey] = useState(createRequestKey);
@@ -212,6 +233,7 @@ function DistributionDialog({ onClose, onSave, saving, error }) {
       saving={saving}
       error={error}
       date={date}
+      dateBounds={getMonthDateBounds(managerMonth)}
       setDate={setDate}
       quantity={quantity}
       setQuantity={setQuantity}
@@ -230,6 +252,7 @@ function RiceDialog({
   saving,
   error,
   date,
+  dateBounds,
   setDate,
   quantity,
   setQuantity,
@@ -280,6 +303,8 @@ function RiceDialog({
                 className={riceStyles.riceInput}
                 id="rice-date"
                 type="date"
+                min={dateBounds?.min}
+                max={dateBounds?.max}
                 value={date}
                 onChange={(event) => setDate(event.target.value)}
                 required
@@ -335,7 +360,7 @@ function RiceDialog({
   );
 }
 
-function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
+function RiceCollection({ apiBase, block, managerMonth, managerClosed, onBlockChange, onBack }) {
   const [overview, setOverview] = useState(null);
   const [availableBlocks, setAvailableBlocks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -354,23 +379,24 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
 
   const loadOverview = useCallback(async () => {
     const requestId = ++overviewRequestId.current;
-    const data = await apiRequest(withBlockQuery(`${apiBase}/rice-management`, block));
+    const data = await apiRequest(withRiceQuery(`${apiBase}/rice-management`, block, managerMonth));
     if (requestId === overviewRequestId.current) {
       setOverview(data);
       setAvailableBlocks(data.meta?.availableBlocks || []);
     }
     return data;
-  }, [apiBase, block]);
+  }, [apiBase, block, managerMonth]);
 
   const loadMember = useCallback(async (memberId) => {
     const requestId = ++memberRequestId.current;
-    const data = await apiRequest(withBlockQuery(
+    const data = await apiRequest(withRiceQuery(
       `${apiBase}/rice-management/members/${encodeURIComponent(memberId)}`,
-      block
+      block,
+      managerMonth
     ));
     if (requestId === memberRequestId.current) setMemberDetail(data);
     return data;
-  }, [apiBase, block]);
+  }, [apiBase, block, managerMonth]);
 
   useEffect(() => {
     let active = true;
@@ -414,7 +440,7 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
     setDialogOpen(false);
     setDialogError("");
     setNotice("");
-  }, [block]);
+  }, [block, managerMonth]);
 
   const saveContribution = async (contribution) => {
     if (saving) return;
@@ -428,9 +454,9 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
     try {
       const base = `${apiBase}/rice-management/members/${encodeURIComponent(selectedMemberId)}/contributions`;
       await apiRequest(
-        editingContribution
+        withRiceQuery(editingContribution
           ? `${base}/${encodeURIComponent(editingContribution.id)}`
-          : base,
+          : base, selectedMember?.block || overview?.meta?.block || block, managerMonth),
         {
           method: editingContribution ? "PUT" : "POST",
           body: {
@@ -462,7 +488,7 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
     <section className={balanceStyles.page}>
       <PageHeader
         title={text.collectionTitle}
-        description={text.collectionDescription}
+        description={`${text.collectionDescription} · ${managerMonth}`}
         onBack={selectedMemberId ? () => {
           setSelectedMemberId("");
           setNotice("");
@@ -474,6 +500,7 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
         block={block || overview?.meta?.block || ""}
         onChange={onBlockChange}
       />
+      {managerClosed && <div className={balanceStyles.accountingNote} role="status"><Info size={17} /><p>{text.monthClosedNotice}</p></div>}
       {!selectedMemberId && <RiceSummary summary={overview?.summary} />}
       {overview?.meta?.unassignedLegacyCount > 0 && (
         <div className={balanceStyles.accountingNote} role="status">
@@ -531,7 +558,7 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
                     text.recordCountMany
                   )} · {text.newestFirst}</p>
                 </div>
-                <button type="button" className={balanceStyles.addButton} onClick={() => {
+                <button type="button" className={balanceStyles.addButton} disabled={managerClosed} onClick={() => {
                   setDialogError("");
                   setEditingContribution(null);
                   setDialogOpen(true);
@@ -557,6 +584,7 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
                         <button
                           type="button"
                           className={riceStyles.editRecordButton}
+                          disabled={managerClosed}
                           aria-label={`Edit rice record for ${selectedMember.name}`}
                           title="Edit rice record"
                           onClick={() => {
@@ -630,6 +658,7 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
         <ContributionDialog
           memberName={selectedMember.name}
           record={editingContribution}
+          managerMonth={managerMonth}
           onClose={() => {
             if (!saving) {
               setDialogOpen(false);
@@ -645,7 +674,7 @@ function RiceCollection({ apiBase, block, onBlockChange, onBack }) {
   );
 }
 
-function RiceDistribution({ apiBase, block, onBlockChange, onBack }) {
+function RiceDistribution({ apiBase, block, managerMonth, managerClosed, onBlockChange, onBack }) {
   const [data, setData] = useState(null);
   const [availableBlocks, setAvailableBlocks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -659,13 +688,13 @@ function RiceDistribution({ apiBase, block, onBlockChange, onBack }) {
 
   const load = useCallback(async () => {
     const currentRequestId = ++requestId.current;
-    const result = await apiRequest(withBlockQuery(`${apiBase}/rice-management/distributions`, block));
+    const result = await apiRequest(withRiceQuery(`${apiBase}/rice-management/distributions`, block, managerMonth));
     if (currentRequestId === requestId.current) {
       setData(result);
       setAvailableBlocks(result.availableBlocks || []);
     }
     return result;
-  }, [apiBase, block]);
+  }, [apiBase, block, managerMonth]);
 
   useEffect(() => {
     let active = true;
@@ -693,7 +722,7 @@ function RiceDistribution({ apiBase, block, onBlockChange, onBack }) {
     setSaving(true);
     setDialogError("");
     try {
-      await apiRequest(`${apiBase}/rice-management/distributions`, {
+      await apiRequest(withRiceQuery(`${apiBase}/rice-management/distributions`, data?.block || block, managerMonth), {
         method: "POST",
         body: { ...distribution, block: data?.block || block, quantity },
       });
@@ -717,7 +746,7 @@ function RiceDistribution({ apiBase, block, onBlockChange, onBack }) {
     <section className={balanceStyles.page}>
       <PageHeader
         title={text.distributionTitle}
-        description={text.distributionDescription}
+        description={`${text.distributionDescription} · ${managerMonth}`}
         onBack={onBack}
       />
       <BlockSelector
@@ -725,6 +754,7 @@ function RiceDistribution({ apiBase, block, onBlockChange, onBack }) {
         block={block || data?.block || ""}
         onChange={onBlockChange}
       />
+      {managerClosed && <div className={balanceStyles.accountingNote} role="status"><Info size={17} /><p>{text.monthClosedNotice}</p></div>}
       <RiceSummary summary={data?.summary} />
       {data?.unassignedLegacyCount > 0 && (
         <div className={balanceStyles.accountingNote} role="status">
@@ -744,7 +774,7 @@ function RiceDistribution({ apiBase, block, onBlockChange, onBack }) {
               text.recordCountMany
             )} · {text.newestFirst}</p>
           </div>
-          <button type="button" className={balanceStyles.addButton} disabled={loading || !data} onClick={() => {
+          <button type="button" className={balanceStyles.addButton} disabled={loading || !data || managerClosed} onClick={() => {
             setDialogError("");
             setDialogOpen(true);
           }}>
@@ -782,6 +812,7 @@ function RiceDistribution({ apiBase, block, onBlockChange, onBack }) {
       </section>
       {dialogOpen && (
         <DistributionDialog
+          managerMonth={managerMonth}
           onClose={() => { if (!saving) setDialogOpen(false); }}
           onSave={saveDistribution}
           saving={saving}
@@ -856,20 +887,27 @@ function ManagerRiceManagement({
   onNavigate,
   sectionBasePath,
   block,
+  managerMonth,
+  managerClosed,
 }) {
-  const navigateToRiceView = (nextView) => onNavigate(withBlockQuery(
+  const navigateToRiceView = (nextView) => onNavigate(withRiceQuery(
     `${sectionBasePath}/${nextView}`,
-    block
+    block,
+    managerMonth
   ));
-  const changeBlock = (nextBlock) => onNavigate(
-    `${sectionBasePath}/${view}?block=${encodeURIComponent(nextBlock)}`
-  );
+  const changeBlock = (nextBlock) => onNavigate(withRiceQuery(
+    `${sectionBasePath}/${view}`,
+    nextBlock,
+    managerMonth
+  ));
 
   if (view === "rice-collection") {
     return (
       <RiceCollection
         apiBase={apiBase}
         block={block}
+        managerMonth={managerMonth}
+        managerClosed={managerClosed}
         onBlockChange={changeBlock}
         onBack={() => navigateToRiceView("rice-management")}
       />
@@ -880,6 +918,8 @@ function ManagerRiceManagement({
       <RiceDistribution
         apiBase={apiBase}
         block={block}
+        managerMonth={managerMonth}
+        managerClosed={managerClosed}
         onBlockChange={changeBlock}
         onBack={() => navigateToRiceView("rice-management")}
       />

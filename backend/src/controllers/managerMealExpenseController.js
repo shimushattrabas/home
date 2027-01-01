@@ -48,7 +48,10 @@ const handleExpenseError = (res, error, message) => {
 
 export const getManagerMealExpenses = async (req, res) => {
   try {
-    const data = await getManagerMealExpenseDashboard({ account: req.account });
+    const data = await getManagerMealExpenseDashboard({
+      account: req.account,
+      month: req.query.month,
+    });
     return res.status(200).json({ success: true, ...data });
   } catch (error) {
     return handleExpenseError(res, error, "Unable to load meal expenses");

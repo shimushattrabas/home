@@ -151,6 +151,16 @@ export const getMemberBalance = async ({
     (total, deposit) => total + Math.max(0, toMinorUnits(deposit.amount, "deposit")),
     0
   );
+  const mealDepositsByMonthMinor = new Map();
+  for (const deposit of deposits) {
+    if (typeof deposit.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(deposit.date)) continue;
+    const month = deposit.date.slice(0, 7);
+    mealDepositsByMonthMinor.set(
+      month,
+      (mealDepositsByMonthMinor.get(month) || 0) +
+        Math.max(0, toMinorUnits(deposit.amount, "deposit"))
+    );
+  }
   const currentMonthDepositedMinor = deposits.reduce(
     (total, deposit) => (
       deposit.date?.startsWith(`${currentMonth}-`)
@@ -187,6 +197,9 @@ export const getMemberBalance = async ({
       outstandingBasicPayment: fromMinorUnits(outstandingMinor),
       publishedBillCount: bills.length,
     },
+    mealDepositsByMonth: Object.fromEntries(
+      [...mealDepositsByMonthMinor].map(([month, amount]) => [month, fromMinorUnits(amount)])
+    ),
     pendingBill,
     bills,
     deposits: deposits.slice(0, 30).map((deposit) => ({

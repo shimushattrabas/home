@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 
+import AdditionalMealIncome from "../models/AdditionalMealIncome.js";
 import DepositRecord from "../models/DepositRecord.js";
 import MealCreditPayment from "../models/MealCreditPayment.js";
 import MealExpense, { MEAL_EXPENSE_CATEGORIES } from "../models/MealExpense.js";
@@ -188,12 +189,16 @@ export const getManagerMealExpenseTotals = async ({
   isDemo,
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
+  month,
 }) => {
+  const dateFilter = month
+    ? { date: { $gte: `${month}-01`, $lte: `${month}-31` } }
+    : {};
   const [expenses, markets] = await Promise.all([
-    ExpenseModel.find({ isDemo: Boolean(isDemo) })
+    ExpenseModel.find({ isDemo: Boolean(isDemo), ...dateFilter })
       .select("category cashAmount creditAmount")
       .lean(),
-    MarketModel.find({ isDemo: Boolean(isDemo) })
+    MarketModel.find({ isDemo: Boolean(isDemo), ...dateFilter })
       .select("items")
       .lean(),
   ]);
@@ -205,6 +210,7 @@ export const getMealExpenseDashboardData = async ({
   month,
   UserModel = User,
   DepositModel = DepositRecord,
+  IncomeModel = AdditionalMealIncome,
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
   PaymentModel = MealCreditPayment,
@@ -221,7 +227,10 @@ export const getMealExpenseDashboardData = async ({
       .select("amount date")
       .lean()
     : [];
-  const [expenses, markets] = await Promise.all([
+  const [additionalIncomes, expenses, markets] = await Promise.all([
+    IncomeModel.find({ isDemo })
+      .select("amount date")
+      .lean(),
     ExpenseModel.find({ isDemo })
       .select("_id date category cashAmount creditAmount createdAt updatedAt")
       .sort({ date: -1, createdAt: -1, _id: -1 })
@@ -238,6 +247,11 @@ export const getMealExpenseDashboardData = async ({
   for (const deposit of deposits) {
     if (typeof deposit.date === "string" && /^\d{4}-\d{2}/.test(deposit.date)) {
       availableMonths.add(deposit.date.slice(0, 7));
+    }
+  }
+  for (const income of additionalIncomes) {
+    if (typeof income.date === "string" && /^\d{4}-\d{2}/.test(income.date)) {
+      availableMonths.add(income.date.slice(0, 7));
     }
   }
   for (const expense of expenses) {
@@ -259,15 +273,19 @@ export const getMealExpenseDashboardData = async ({
   const requestedMonth = typeof month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
     ? month
     : null;
-  const selectedMonth = requestedMonth && sortedAvailableMonths.includes(requestedMonth)
-    ? requestedMonth
-    : sortedAvailableMonths[0] || null;
+  const selectedMonth = requestedMonth || sortedAvailableMonths[0] || null;
   const filteredDeposits = selectedMonth
     ? deposits.filter((deposit) => (
         typeof deposit.date !== "string" ||
         deposit.date.startsWith(`${selectedMonth}-`)
       ))
     : deposits;
+  const filteredAdditionalIncomes = selectedMonth
+    ? additionalIncomes.filter((income) => (
+        typeof income.date !== "string" ||
+        income.date.startsWith(`${selectedMonth}-`)
+      ))
+    : additionalIncomes;
   const filteredExpenses = selectedMonth
     ? expenses.filter((expense) => (
         typeof expense.date !== "string" ||
@@ -283,6 +301,10 @@ export const getMealExpenseDashboardData = async ({
   const totals = sumExpenses(filteredExpenses, filteredMarkets);
   const totalDepositedMinor = filteredDeposits.reduce(
     (total, deposit) => total + toMinorUnits(deposit.amount, "deposit"),
+    0
+  );
+  const additionalIncomeMinor = filteredAdditionalIncomes.reduce(
+    (total, income) => total + toMinorUnits(income.amount, "additional income"),
     0
   );
   const creditPaymentsMinor = toMinorUnits(await getMealCreditPaymentOutflow({
@@ -358,12 +380,14 @@ export const getMealExpenseDashboardData = async ({
 
   return {
     summary: {
-      totalDeposited: fromMinorUnits(totalDepositedMinor),
+      totalDeposited: fromMinorUnits(totalDepositedMinor + additionalIncomeMinor),
+      memberDeposits: fromMinorUnits(totalDepositedMinor),
+      additionalIncome: fromMinorUnits(additionalIncomeMinor),
       totalMealExpenses: totals.totalMealExpenses,
       totalCashExpenses: totals.totalCashExpenses,
       totalCreditExpenses: totals.totalCreditExpenses,
       currentMealBalance: fromMinorUnits(
-        totalDepositedMinor -
+        totalDepositedMinor + additionalIncomeMinor -
           toMinorUnits(totals.totalCashExpenses) -
           creditPaymentsMinor
       ),
@@ -378,8 +402,10 @@ export const getMealExpenseDashboardData = async ({
 
 export const getManagerMealExpenseDashboard = async ({
   account,
+  month,
   UserModel = User,
   DepositModel = DepositRecord,
+  IncomeModel = AdditionalMealIncome,
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
   PaymentModel = MealCreditPayment,
@@ -387,8 +413,10 @@ export const getManagerMealExpenseDashboard = async ({
   ensureManagerAccess(account);
   return getMealExpenseDashboardData({
     isDemo: account.isDemo,
+    month,
     UserModel,
     DepositModel,
+    IncomeModel,
     ExpenseModel,
     MarketModel,
     PaymentModel,

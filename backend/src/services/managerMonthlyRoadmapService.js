@@ -110,19 +110,21 @@ const buildRoadmap = async ({
   }
   const billingMonth = nextMonthOf(managerMonth);
   const isDemo = Boolean(account.isDemo);
-  const creditSummary = await getMealCreditPaymentSummary({
-    isDemo,
-    month: managerMonth,
-    ExpenseModel,
-    MarketModel,
-    PaymentModel: CreditPaymentModel,
-    session,
-  });
   const managerType = getAssignmentManagerType(
     assignment,
     managerMonth,
     account.managerType || "main"
   );
+  const creditSummary = managerType === "sub"
+    ? null
+    : await getMealCreditPaymentSummary({
+      isDemo,
+      month: managerMonth,
+      ExpenseModel,
+      MarketModel,
+      PaymentModel: CreditPaymentModel,
+      session,
+    });
 
   let membersQuery = UserModel.find({
     status: "active",
@@ -201,31 +203,6 @@ const buildRoadmap = async ({
       }).select("_id member").lean(),
     ]);
     const subMembers = activeMembers.filter((member) => !block || !member.block || member.block === block);
-    const reportMembers = report?.published ? (report.members || []).filter(
-      (member) => !block || member.block === block
-    ) : [];
-    const subPaidByMember = new Map();
-    if (report?.published) {
-      let subPaymentsQuery = CollectionModel.find({ overview: report._id, isDemo }).select("member amount");
-      subPaymentsQuery = attachSession(subPaymentsQuery, session);
-      const subPayments = await subPaymentsQuery.lean();
-      for (const payment of subPayments) {
-        const memberId = String(payment.member);
-        subPaidByMember.set(
-          memberId,
-          (subPaidByMember.get(memberId) || 0) + paymentInMinorUnits(payment.amount)
-        );
-      }
-    }
-    let subOutstandingMinor = 0;
-    let subPaidMemberCount = 0;
-    for (const member of reportMembers) {
-      const dueMinor = amountInMinorUnits(member.basicPayment);
-      const paidMinor = subPaidByMember.get(String(member.member)) || 0;
-      const remaining = Math.max(0, dueMinor - paidMinor);
-      subOutstandingMinor += remaining;
-      if (remaining === 0) subPaidMemberCount += 1;
-    }
     tasks = [
       {
         id: "manage-meals",
@@ -242,24 +219,6 @@ const buildRoadmap = async ({
         completed: riceContributions.length > 0,
         completedCount: riceContributions.length,
         totalCount: Math.max(1, subMembers.length),
-      },
-      {
-        id: "settle-outstanding-payment",
-        title: `Pay remaining ${billingMonth} basic payment`,
-        description: "Record every remaining member payment for the block.",
-        completed: reportMembers.length > 0 &&
-          subPaidMemberCount === reportMembers.length &&
-          subOutstandingMinor === 0,
-        completedCount: subPaidMemberCount,
-        totalCount: reportMembers.length,
-        outstanding: subOutstandingMinor / 100,
-      },
-      {
-        id: "settle-credit-payment",
-        title: `Settle ${managerMonth} market credit`,
-        description: "Pay this month's outstanding meal-market credit before closing the manager account.",
-        completed: creditSummary.totalOutstanding === 0,
-        outstanding: creditSummary.totalOutstanding,
       },
     ];
   } else {
@@ -400,6 +359,8 @@ export const retireManagerForMonth = async ({
   ExpenseModel = MealExpense,
   MarketModel = MealMarket,
   CreditPaymentModel = MealCreditPayment,
+  MealCheckInModel = MealCheckIn,
+  RiceContributionModel = RiceContribution,
   startSession = () => mongoose.startSession(),
 }) => {
   ensureManagerAccess(account);
@@ -419,6 +380,8 @@ export const retireManagerForMonth = async ({
         ExpenseModel,
         MarketModel,
         CreditPaymentModel,
+        MealCheckInModel,
+        RiceContributionModel,
         session,
       });
       if (!roadmap.overview.canCloseMonth) {

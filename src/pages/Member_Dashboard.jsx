@@ -682,6 +682,8 @@ function Dashboard({
             <MonthlyBasicPaymentCollection
               key={pageKey}
               apiBase={apiBase}
+              managerMonth={managerSelectedMonth}
+              managerClosed={managerClosedMonths.includes(managerSelectedMonth)}
               onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isNextMonthBillingAction ? (
@@ -697,6 +699,8 @@ function Dashboard({
               key={pageKey}
               view={managerAction}
               block={params.get("block") || ""}
+              managerMonth={managerSelectedMonth}
+              managerClosed={managerClosedMonths.includes(managerSelectedMonth)}
               apiBase={apiBase}
               sectionBasePath={`${basePath}/manager`}
               onNavigate={navigateTo}
@@ -714,12 +718,15 @@ function Dashboard({
             <ManagerMealExpenses
               key={pageKey}
               apiBase={apiBase}
+              managerMonth={managerSelectedMonth}
               onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : isManagerMealBalanceAction ? (
             <ManagerMealBalance
               key={pageKey}
               apiBase={apiBase}
+              managerMonth={managerSelectedMonth}
+              managerClosed={managerClosedMonths.includes(managerSelectedMonth)}
               onBack={() => navigateBackTo(`${basePath}/manager`)}
             />
           ) : managerAction === "menu" ? (

@@ -3,10 +3,13 @@ import test from "node:test";
 
 import {
   createManagerMemberDeposit,
+  createManagerAdditionalMealIncome,
   deleteManagerMemberDeposit,
+  deleteManagerAdditionalMealIncome,
   getManagerMealBalanceOverview,
   getManagerMemberMealBalance,
   updateManagerMemberDeposit,
+  updateManagerAdditionalMealIncome,
   validateDepositAmount,
 } from "./managerMealBalanceService.js";
 
@@ -59,13 +62,35 @@ const matchesDeposit = (deposit, filter) => (
       : String(filter.user) === String(deposit.user)
   )) &&
   (filter.isDemo === undefined || deposit.isDemo === filter.isDemo) &&
+  (!filter.date || (
+    (!filter.date.$gte || deposit.date >= filter.date.$gte) &&
+    (!filter.date.$lte || deposit.date <= filter.date.$lte)
+  )) &&
   (!filter.idempotencyKey || deposit.idempotencyKey === filter.idempotencyKey)
 );
 
-const createMemoryModels = ({ members = [], deposits = [], expenses = [], payments = [] } = {}) => {
+const matchesIncome = (income, filter) => (
+  income &&
+  (!filter._id || String(income._id) === String(filter._id)) &&
+  (filter.isDemo === undefined || income.isDemo === filter.isDemo) &&
+  (!filter.idempotencyKey || income.idempotencyKey === filter.idempotencyKey) &&
+  (!filter.date || (
+    (!filter.date.$gte || income.date >= filter.date.$gte) &&
+    (!filter.date.$lte || income.date <= filter.date.$lte)
+  ))
+);
+
+const createMemoryModels = ({
+  members = [],
+  deposits = [],
+  additionalIncomes = [],
+  expenses = [],
+  payments = [],
+} = {}) => {
   const state = {
     members: structuredClone(members),
     deposits: structuredClone(deposits),
+    additionalIncomes: structuredClone(additionalIncomes),
     expenses: structuredClone(expenses),
     markets: [],
     payments: structuredClone(payments),
@@ -116,12 +141,24 @@ const createMemoryModels = ({ members = [], deposits = [], expenses = [], paymen
   };
   const ExpenseModel = {
     find(filter) {
-      return makeQuery(() => state.expenses.filter((expense) => expense.isDemo === filter.isDemo));
+      return makeQuery(() => state.expenses.filter((expense) => (
+        expense.isDemo === filter.isDemo &&
+        (!filter.date || (
+          (!filter.date.$gte || expense.date >= filter.date.$gte) &&
+          (!filter.date.$lte || expense.date <= filter.date.$lte)
+        ))
+      )));
     },
   };
   const MarketModel = {
     find(filter) {
-      return makeQuery(() => state.markets.filter((market) => market.isDemo === filter.isDemo));
+      return makeQuery(() => state.markets.filter((market) => (
+        market.isDemo === filter.isDemo &&
+        (!filter.date || (
+          (!filter.date.$gte || market.date >= filter.date.$gte) &&
+          (!filter.date.$lte || market.date <= filter.date.$lte)
+        ))
+      )));
     },
   };
   const PaymentModel = {
@@ -129,11 +166,51 @@ const createMemoryModels = ({ members = [], deposits = [], expenses = [], paymen
       return makeQuery(() => state.payments.filter((payment) => payment.isDemo === filter.isDemo));
     },
   };
+  const IncomeModel = {
+    find(filter) {
+      return makeQuery(() => state.additionalIncomes.filter((income) => matchesIncome(income, filter)));
+    },
+    findOne(filter) {
+      return makeQuery(() => state.additionalIncomes.find((income) => matchesIncome(income, filter)) || null);
+    },
+    async create(docs) {
+      const created = docs.map((doc) => {
+        state.nextId += 1;
+        const record = {
+          _id: state.nextId.toString(16).padStart(24, "0"),
+          createdAt: new Date("2026-12-21T10:00:00.000Z"),
+          ...doc,
+        };
+        state.additionalIncomes.push(record);
+        return record;
+      });
+      return created;
+    },
+    findOneAndUpdate(filter, update) {
+      const income = state.additionalIncomes.find((item) => matchesIncome(item, filter));
+      if (income) Object.assign(income, update.$set);
+      return makeQuery(() => income || null);
+    },
+    findOneAndDelete(filter) {
+      const index = state.additionalIncomes.findIndex((item) => matchesIncome(item, filter));
+      const [income] = index < 0 ? [] : state.additionalIncomes.splice(index, 1);
+      return makeQuery(() => income || null);
+    },
+  };
   const startSession = async () => ({
     async withTransaction(callback) { await callback(); },
     async endSession() {},
   });
-  return { state, UserModel, DepositModel, ExpenseModel, MarketModel, PaymentModel, startSession };
+  return {
+    state,
+    UserModel,
+    DepositModel,
+    IncomeModel,
+    ExpenseModel,
+    MarketModel,
+    PaymentModel,
+    startSession,
+  };
 };
 
 const member = (id, block, overrides = {}) => ({
@@ -197,10 +274,16 @@ test("overview includes both blocks and prioritizes the manager's assigned block
       deposit(DEPOSIT_B, USER_B, 900, "2026-12-04"),
     ],
     expenses: [
-      { category: "raw-market", cashAmount: 50, creditAmount: 30, isDemo: false },
+      {
+        category: "raw-market",
+        cashAmount: 50,
+        creditAmount: 30,
+        date: "2026-12-10",
+        isDemo: false,
+      },
     ],
     payments: [
-      { amount: 25, isDemo: false },
+      { amount: 25, date: "2026-12-11", isDemo: false },
     ],
   });
   const result = await getManagerMealBalanceOverview({
@@ -208,6 +291,7 @@ test("overview includes both blocks and prioritizes the manager's assigned block
     now: new Date("2026-12-21T10:00:00.000Z"),
     UserModel: models.UserModel,
     DepositModel: models.DepositModel,
+    IncomeModel: models.IncomeModel,
     ExpenseModel: models.ExpenseModel,
     MarketModel: models.MarketModel,
     PaymentModel: models.PaymentModel,
@@ -235,6 +319,7 @@ test("overview includes both blocks and prioritizes the manager's assigned block
     now: new Date("2026-12-21T10:00:00.000Z"),
     UserModel: models.UserModel,
     DepositModel: models.DepositModel,
+    IncomeModel: models.IncomeModel,
     ExpenseModel: models.ExpenseModel,
     MarketModel: models.MarketModel,
     PaymentModel: models.PaymentModel,
@@ -246,6 +331,7 @@ test("overview includes both blocks and prioritizes the manager's assigned block
     now: new Date("2026-12-21T10:00:00.000Z"),
     UserModel: models.UserModel,
     DepositModel: models.DepositModel,
+    IncomeModel: models.IncomeModel,
     ExpenseModel: models.ExpenseModel,
     MarketModel: models.MarketModel,
     PaymentModel: models.PaymentModel,
@@ -253,7 +339,70 @@ test("overview includes both blocks and prioritizes the manager's assigned block
   assert.deepEqual(blockBResult.blocks.map((block) => block.block), ["B", "A"]);
 });
 
-test("member details use Dhaka current month deposits and return latest deposit first", async () => {
+test("meal balance resets by selected month and extra income is shared, not assigned to a member", async () => {
+  const models = createMemoryModels({
+    members: [member(USER_A, "A")],
+    deposits: [
+      deposit(DEPOSIT_A, USER_A, 125, "2026-12-14"),
+      deposit(DEPOSIT_B, USER_A, 300, "2027-01-01"),
+    ],
+    additionalIncomes: [
+      { _id: "000000000000000000000201", amount: 50, date: "2026-12-20", isDemo: false },
+      { _id: "000000000000000000000202", amount: 75, date: "2027-01-01", isDemo: false },
+    ],
+    expenses: [
+      { category: "raw-market", cashAmount: 20, creditAmount: 5, date: "2026-12-21", isDemo: false },
+      { category: "raw-market", cashAmount: 40, creditAmount: 10, date: "2027-01-01", isDemo: false },
+    ],
+    payments: [
+      { amount: 3, date: "2027-01-01", managerMonth: "2026-12", isDemo: false },
+      { amount: 6, date: "2027-01-01", managerMonth: "2027-01", isDemo: false },
+    ],
+  });
+
+  const january = await getManagerMealBalanceOverview({
+    account: manager(),
+    managerMonth: "2027-01",
+    now: new Date("2027-01-01T06:00:00.000Z"),
+    UserModel: models.UserModel,
+    DepositModel: models.DepositModel,
+    IncomeModel: models.IncomeModel,
+    ExpenseModel: models.ExpenseModel,
+    MarketModel: models.MarketModel,
+    PaymentModel: models.PaymentModel,
+  });
+
+  assert.equal(january.summary.totalDeposited, 300);
+  assert.equal(january.summary.additionalIncome, 75);
+  assert.equal(january.summary.totalFundsReceived, 375);
+  assert.equal(january.summary.mealExpenses, 50);
+  assert.equal(january.summary.creditPaymentsPaid, 6);
+  assert.equal(january.summary.remainingBalance, 329);
+  assert.equal(january.blocks[0].members[0].totalDeposited, 300);
+  assert.equal(january.additionalIncome.length, 1);
+
+  const december = await getManagerMealBalanceOverview({
+    account: manager(),
+    managerMonth: "2026-12",
+    now: new Date("2027-01-01T06:00:00.000Z"),
+    UserModel: models.UserModel,
+    DepositModel: models.DepositModel,
+    IncomeModel: models.IncomeModel,
+    ExpenseModel: models.ExpenseModel,
+    MarketModel: models.MarketModel,
+    PaymentModel: models.PaymentModel,
+  });
+  assert.equal(december.summary.totalDeposited, 125);
+  assert.equal(december.summary.additionalIncome, 50);
+  assert.equal(december.summary.totalFundsReceived, 175);
+  assert.equal(december.summary.mealExpenses, 25);
+  assert.equal(december.summary.creditPaymentsPaid, 3);
+  assert.equal(december.summary.remainingBalance, 152);
+  assert.equal(december.blocks[0].members[0].totalDeposited, 125);
+  assert.equal(december.additionalIncome.length, 1);
+});
+
+test("member details use selected-month deposits and return latest deposit first", async () => {
   const models = createMemoryModels({
     members: [member(USER_A, "A")],
     deposits: [
@@ -268,13 +417,14 @@ test("member details use Dhaka current month deposits and return latest deposit 
     now: new Date("2026-12-21T10:00:00.000Z"),
     UserModel: models.UserModel,
     DepositModel: models.DepositModel,
+    IncomeModel: models.IncomeModel,
     ExpenseModel: models.ExpenseModel,
     MarketModel: models.MarketModel,
     PaymentModel: models.PaymentModel,
   });
 
   assert.equal(result.meta.currentMonth, "2026-12");
-  assert.equal(result.member.monthlyDeposits, 100.5);
+  assert.equal(result.member.monthlyDeposits, 150.5);
   assert.equal(result.member.totalDeposited, 150.5);
   assert.equal(result.member.currentBalance, null);
   assert.equal(result.deposits[0].id, DEPOSIT_C);
@@ -317,6 +467,59 @@ test("adds and replays deposits above 5,000 BDT without changing idempotency beh
   assert.equal(models.state.deposits.length, 4);
 });
 
+test("records additional meal income without associating it with a member", async () => {
+  const models = createMemoryModels({ members: [member(USER_A, "A")] });
+  const account = manager();
+  const args = {
+    account,
+    amount: 500,
+    date: "2027-01-01",
+    managerMonth: "2027-01",
+    idempotencyKey: "extra-income-001",
+    now: new Date("2027-01-01T06:00:00.000Z"),
+    IncomeModel: models.IncomeModel,
+  };
+  const created = await createManagerAdditionalMealIncome(args);
+  const replay = await createManagerAdditionalMealIncome(args);
+  assert.equal(created.duplicate, false);
+  assert.equal(replay.duplicate, true);
+  assert.equal(created.income.amount, 500);
+  assert.equal("user" in created.income, false);
+  assert.equal(models.state.additionalIncomes.length, 1);
+
+  const updated = await updateManagerAdditionalMealIncome({
+    account,
+    incomeId: created.income._id,
+    amount: 650,
+    managerMonth: "2027-01",
+    now: args.now,
+    IncomeModel: models.IncomeModel,
+  });
+  assert.equal(updated.amount, 650);
+  const removed = await deleteManagerAdditionalMealIncome({
+    account,
+    incomeId: created.income._id,
+    managerMonth: "2027-01",
+    now: args.now,
+    IncomeModel: models.IncomeModel,
+  });
+  assert.equal(removed._id, created.income._id);
+  assert.equal(models.state.additionalIncomes.length, 0);
+
+  await assert.rejects(
+    createManagerAdditionalMealIncome({
+      ...args,
+      account: {
+        ...account,
+        managerMonths: ["2027-01"],
+        managerClosedMonths: ["2027-01"],
+      },
+      idempotencyKey: "extra-income-002",
+    }),
+    { statusCode: 409 }
+  );
+});
+
 test("edits above 5,000 BDT preserve deposit identity and deletes cannot be repeated", async () => {
   const originalDate = "2026-12-02";
   const originalCreatedAt = new Date("2026-12-02T10:00:00.000Z");
@@ -335,6 +538,8 @@ test("edits above 5,000 BDT preserve deposit identity and deletes cannot be repe
     memberId: USER_A,
     depositId: DEPOSIT_A,
     amount: 6000,
+    managerMonth: "2026-12",
+    now: new Date("2026-12-21T10:00:00.000Z"),
   });
   assert.equal(updated._id, DEPOSIT_A);
   assert.equal(updated.amount, 6000);
@@ -346,6 +551,8 @@ test("edits above 5,000 BDT preserve deposit identity and deletes cannot be repe
     account: manager(),
     memberId: USER_A,
     depositId: DEPOSIT_A,
+    managerMonth: "2026-12",
+    now: new Date("2026-12-21T10:00:00.000Z"),
   });
   assert.equal(removed._id, DEPOSIT_A);
   assert.equal(models.state.deposits.length, 1);
@@ -355,6 +562,8 @@ test("edits above 5,000 BDT preserve deposit identity and deletes cannot be repe
       account: manager(),
       memberId: USER_A,
       depositId: DEPOSIT_A,
+      managerMonth: "2026-12",
+      now: new Date("2026-12-21T10:00:00.000Z"),
     }),
     { statusCode: 404 }
   );
@@ -369,6 +578,7 @@ test("denies ordinary members but allows managers to view member details in eith
       account: { role: "member", user: { block: "A" }, isDemo: false },
       UserModel: models.UserModel,
       DepositModel: models.DepositModel,
+      IncomeModel: models.IncomeModel,
       ExpenseModel: models.ExpenseModel,
       MarketModel: models.MarketModel,
       PaymentModel: models.PaymentModel,
@@ -380,6 +590,7 @@ test("denies ordinary members but allows managers to view member details in eith
     memberId: USER_B,
     UserModel: models.UserModel,
     DepositModel: models.DepositModel,
+    IncomeModel: models.IncomeModel,
     ExpenseModel: models.ExpenseModel,
     MarketModel: models.MarketModel,
     PaymentModel: models.PaymentModel,
@@ -400,6 +611,7 @@ test("admin accounts require manager responsibilities and retain existing all-bl
     },
     UserModel: models.UserModel,
     DepositModel: models.DepositModel,
+    IncomeModel: models.IncomeModel,
     ExpenseModel: models.ExpenseModel,
     MarketModel: models.MarketModel,
     PaymentModel: models.PaymentModel,

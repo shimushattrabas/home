@@ -1,8 +1,11 @@
 import {
   createManagerMemberDeposit,
+  createManagerAdditionalMealIncome,
   deleteManagerMemberDeposit,
+  deleteManagerAdditionalMealIncome,
   getManagerMealBalanceOverview,
   getManagerMemberMealBalance,
+  updateManagerAdditionalMealIncome,
   updateManagerMemberDeposit,
 } from "../services/managerMealBalanceService.js";
 
@@ -24,7 +27,10 @@ const handleBalanceError = (res, error, message) => {
 
 export const getManagerMealBalance = async (req, res) => {
   try {
-    const data = await getManagerMealBalanceOverview({ account: req.account });
+    const data = await getManagerMealBalanceOverview({
+      account: req.account,
+      managerMonth: req.query.month,
+    });
     return res.status(200).json({ success: true, ...data });
   } catch (error) {
     return handleBalanceError(res, error, "Unable to load meal balances");
@@ -36,6 +42,7 @@ export const getManagerMemberMealBalanceDetail = async (req, res) => {
     const data = await getManagerMemberMealBalance({
       account: req.account,
       memberId: req.params.memberId,
+      managerMonth: req.query.month,
     });
     return res.status(200).json({ success: true, ...data });
   } catch (error) {
@@ -49,6 +56,8 @@ export const addManagerMemberDeposit = async (req, res) => {
       account: req.account,
       memberId: req.params.memberId,
       amount: req.body?.amount,
+      date: req.body?.date,
+      managerMonth: req.query.month,
       idempotencyKey: req.body?.idempotencyKey,
     });
     return res.status(result.duplicate ? 200 : 201).json({
@@ -68,6 +77,7 @@ export const editManagerMemberDeposit = async (req, res) => {
       memberId: req.params.memberId,
       depositId: req.params.depositId,
       amount: req.body?.amount,
+      managerMonth: req.query.month,
     });
     return res.status(200).json({ success: true, deposit: serializeDeposit(deposit) });
   } catch (error) {
@@ -81,9 +91,56 @@ export const removeManagerMemberDeposit = async (req, res) => {
       account: req.account,
       memberId: req.params.memberId,
       depositId: req.params.depositId,
+      managerMonth: req.query.month,
     });
     return res.status(200).json({ success: true, deposit: serializeDeposit(deposit) });
   } catch (error) {
     return handleBalanceError(res, error, "Unable to delete member deposit");
+  }
+};
+
+export const addManagerAdditionalMealIncome = async (req, res) => {
+  try {
+    const result = await createManagerAdditionalMealIncome({
+      account: req.account,
+      amount: req.body?.amount,
+      date: req.body?.date,
+      managerMonth: req.query.month,
+      idempotencyKey: req.body?.idempotencyKey,
+    });
+    return res.status(result.duplicate ? 200 : 201).json({
+      success: true,
+      income: serializeDeposit(result.income),
+      duplicate: result.duplicate,
+    });
+  } catch (error) {
+    return handleBalanceError(res, error, "Unable to add additional meal funds");
+  }
+};
+
+export const editManagerAdditionalMealIncome = async (req, res) => {
+  try {
+    const income = await updateManagerAdditionalMealIncome({
+      account: req.account,
+      incomeId: req.params.incomeId,
+      amount: req.body?.amount,
+      managerMonth: req.query.month,
+    });
+    return res.status(200).json({ success: true, income: serializeDeposit(income) });
+  } catch (error) {
+    return handleBalanceError(res, error, "Unable to update additional meal funds");
+  }
+};
+
+export const removeManagerAdditionalMealIncome = async (req, res) => {
+  try {
+    const income = await deleteManagerAdditionalMealIncome({
+      account: req.account,
+      incomeId: req.params.incomeId,
+      managerMonth: req.query.month,
+    });
+    return res.status(200).json({ success: true, income: serializeDeposit(income) });
+  } catch (error) {
+    return handleBalanceError(res, error, "Unable to delete additional meal funds");
   }
 };

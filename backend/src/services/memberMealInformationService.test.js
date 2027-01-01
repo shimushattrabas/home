@@ -30,13 +30,25 @@ test("member meal information reuses recorded fund, expense, credit, and market 
     },
     DepositModel: {
       find(filter) {
-        assert.deepEqual(filter, { user: { $in: ["member-1"] }, isDemo: false });
+        assert.deepEqual(filter.user, { $in: ["member-1"] });
+        assert.equal(filter.isDemo, false);
+        if (filter.date) {
+          assert.match(filter.date.$gte, /^\d{4}-\d{2}-01$/);
+          assert.match(filter.date.$lte, /^\d{4}-\d{2}-31$/);
+        }
         return query([{ user: "member-1", amount: 1000 }]);
       },
     },
+    IncomeModel: {
+      find: () => query([]),
+    },
     ExpenseModel: {
       find(filter) {
-        assert.deepEqual(filter, { isDemo: false });
+        assert.equal(filter.isDemo, false);
+        if (filter.date) {
+          assert.match(filter.date.$gte, /^\d{4}-\d{2}-01$/);
+          assert.match(filter.date.$lte, /^\d{4}-\d{2}-31$/);
+        }
         return query([{
           _id: "legacy-expense",
           date: "2026-12-21",
@@ -49,7 +61,11 @@ test("member meal information reuses recorded fund, expense, credit, and market 
     },
     MarketModel: {
       find(filter) {
-        assert.deepEqual(filter, { isDemo: false });
+        assert.equal(filter.isDemo, false);
+        if (filter.date) {
+          assert.match(filter.date.$gte, /^\d{4}-\d{2}-01$/);
+          assert.match(filter.date.$lte, /^\d{4}-\d{2}-31$/);
+        }
         return query([{
           _id: "market-1",
           date: "2026-12-22",
@@ -79,6 +95,8 @@ test("member meal information reuses recorded fund, expense, credit, and market 
     },
   };
   const result = await getMemberMealMarketInformation({
+    month: "2026-12",
+    now: new Date("2027-01-01T06:00:00.000Z"),
     account: {
       role: "member",
       isDemo: false,
@@ -94,9 +112,9 @@ test("member meal information reuses recorded fund, expense, credit, and market 
     isDemo: false,
   };
   const [managerExpenses, managerCredit, managerOverview] = await Promise.all([
-    getManagerMealExpenseDashboard({ account: managerAccount, ...models }),
-    getManagerMealCreditPaymentDashboard({ account: managerAccount, ...models }),
-    getManagerMealBalanceOverview({ account: managerAccount, ...models }),
+    getManagerMealExpenseDashboard({ account: managerAccount, month: "2026-12", ...models }),
+    getManagerMealCreditPaymentDashboard({ account: managerAccount, month: "2026-12", ...models }),
+    getManagerMealBalanceOverview({ account: managerAccount, managerMonth: "2026-12", ...models }),
   ]);
 
   assert.deepEqual(result.summary, {
@@ -116,6 +134,45 @@ test("member meal information reuses recorded fund, expense, credit, and market 
     "2026-12-21",
   ]);
   assert.equal(result.markets[0].title, "Weekly market");
+  assert.deepEqual(result.availableMonths, ["2027-01", "2026-12"]);
+});
+
+test("meal information lists the current month and keeps additional-income months without member deposits", async () => {
+  const result = await getMemberMealMarketInformation({
+    account: { role: "admin", isDemo: false, user: null },
+    month: "2026-12",
+    now: new Date("2027-01-01T06:00:00.000Z"),
+    UserModel: { find: () => query([]) },
+    DepositModel: { find: () => query([]) },
+    IncomeModel: {
+      find: () => query([{ amount: 600, date: "2026-12-12" }]),
+    },
+    ExpenseModel: { find: () => query([]) },
+    MarketModel: { find: () => query([]) },
+    PaymentModel: { find: () => query([]) },
+  });
+
+  assert.equal(result.selectedMonth, "2026-12");
+  assert.deepEqual(result.availableMonths, ["2027-01", "2026-12"]);
+  assert.equal(result.summary.totalDeposited, 600);
+  assert.equal(result.summary.remainingMealFundBalance, 600);
+});
+
+test("meal information defaults to the current month when no month is selected", async () => {
+  const result = await getMemberMealMarketInformation({
+    account: { role: "admin", isDemo: false, user: null },
+    now: new Date("2027-01-01T06:00:00.000Z"),
+    UserModel: { find: () => query([]) },
+    DepositModel: { find: () => query([]) },
+    IncomeModel: { find: () => query([]) },
+    ExpenseModel: { find: () => query([]) },
+    MarketModel: { find: () => query([]) },
+    PaymentModel: { find: () => query([]) },
+  });
+
+  assert.equal(result.selectedMonth, "2027-01");
+  assert.deepEqual(result.availableMonths, ["2027-01"]);
+  assert.equal(result.summary.totalMealExpenses, 0);
 });
 
 test("meal market information supports managers and admins", async () => {
@@ -127,6 +184,7 @@ test("meal market information supports managers and admins", async () => {
       account,
       UserModel: { find: () => query([]) },
       DepositModel: { find: () => query([]) },
+      IncomeModel: { find: () => query([]) },
       ExpenseModel: { find: () => query([]) },
       MarketModel: { find: () => query([]) },
       PaymentModel: { find: () => query([]) },
