@@ -79,10 +79,12 @@ const getCheckInTitle = (checkIn) => (
     : `${checkIn.activityType || "Activity"} Check-in`
 );
 
-const entrySignature = (entries) => JSON.stringify(entries.map((entry) => ({
-  userId: entry.userId,
-  actual: entry.actual,
-})));
+const entrySignature = (entries) => JSON.stringify([...entries]
+  .sort((a, b) => String(a.userId).localeCompare(String(b.userId)))
+  .map((entry) => ({
+    userId: entry.userId,
+    actual: entry.actual,
+  })));
 
 const getTotals = (entries, key) => entries.reduce((totals, entry) => {
   for (const field of ["mealCount", "riceCount", "guestMealCount", "guestRiceCount"]) {
@@ -368,7 +370,7 @@ function ManagerCheckIns({ managerMonth = "", managerClosed = false, onBack }) {
                         type="button"
                         className={styles.checkInConfirmButton}
                         onClick={() => confirmFromCard(checkIn)}
-                        disabled={managerClosed || Boolean(confirmingId) || Boolean(active)}
+                        disabled={managerClosed || Boolean(confirmingId)}
                       >
                         <Check size={14} />
                         {confirmingId === checkIn.id ? "Confirming…" : "Confirm"}

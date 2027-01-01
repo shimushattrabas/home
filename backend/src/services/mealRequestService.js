@@ -452,12 +452,44 @@ export const saveMealPause = async ({
   await user.save();
 
   for (const slot of upcoming) {
-    await ensureDailyRequest({
+    const request = await ensureDailyRequest({
       user,
       date: slot.date,
       isDemo: Boolean(account.isDemo),
       MealRequestModel,
     });
+    if (action === "on" && isAtOrAfterMealBoundary(
+      slot.date,
+      slot.mealSlot,
+      date,
+      selectedMealSlot
+    )) {
+      const preferences = normalizedWeeklySettings(user);
+      const weekly = getWeeklySettingsForDate(
+        slot.date,
+        preferences.weeklyMeals,
+        preferences.weeklyRice
+      );
+      let changed = false;
+      for (const mealSlot of MEAL_SLOT_IDS) {
+        if (!isAtOrAfterMealBoundary(
+          slot.date,
+          mealSlot,
+          date,
+          selectedMealSlot
+        )) continue;
+        const current = request[mealSlot] || {};
+        if (
+          current.mealCount !== weekly[mealSlot].mealCount ||
+          current.riceCount !== weekly[mealSlot].riceCount ||
+          current.source !== "weekly"
+        ) {
+          request[mealSlot] = weekly[mealSlot];
+          changed = true;
+        }
+      }
+      if (changed) await request.save();
+    }
   }
   return getMealPauseStatus({ account, now, UserModel });
 };
