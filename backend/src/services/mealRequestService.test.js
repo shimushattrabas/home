@@ -197,6 +197,34 @@ test("turning an individual OFF meal ON restores its saved weekly rice quantity"
   });
 });
 
+test("turning an individual meal OFF preserves other slots and weekly preferences", async () => {
+  const models = makeMealModels({
+    pause: { active: false, startDate: null, resumeFrom: null },
+  });
+  const emptyQuery = {
+    select() { return this; },
+    async lean() { return []; },
+  };
+
+  const result = await updateDailyMealRequest({
+    account,
+    date: "2026-12-22",
+    slots: { lunch: { mealCount: 0, riceCount: 0 } },
+    now: NOW,
+    UserModel: models.UserModel,
+    MealRequestModel: models.MealRequestModel,
+    CheckInModel: { find() { return emptyQuery; } },
+    RecordModel: { find() { return emptyQuery; } },
+  });
+
+  assert.deepEqual(result.slots, {
+    breakfast: { mealCount: 1, riceCount: 0.5, source: "weekly" },
+    lunch: { mealCount: 0, riceCount: 0, source: "manual" },
+    dinner: { mealCount: 1, riceCount: 1.5, source: "weekly" },
+  });
+  assert.equal(models.user.mealPause.active, false);
+});
+
 test("global resume overrides an earlier manual OFF choice at the resume boundary", async () => {
   const models = makeMealModels({
     pause: {

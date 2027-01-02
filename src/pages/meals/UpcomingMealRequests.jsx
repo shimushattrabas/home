@@ -135,7 +135,15 @@ function UpcomingMealRequests({
   const handleQuickAction = (slot) => {
     const turningOn = mode === "on";
     if (!slot || (turningOn ? slot.status !== "off" : slot.status !== "on")) return;
-    if (turningOn && !slot.globallyPaused) {
+    if (!turningOn) {
+      const confirmed = window.confirm(
+        `Turn OFF ${MEAL_LABELS[slot.mealSlot]} for ${formatDate(slot.date)}? This only changes this meal request and keeps your saved weekly setup unchanged.`
+      );
+      if (!confirmed) return;
+      saveSlot(slot, { mealCount: 0, riceCount: 0 });
+      return;
+    }
+    if (!slot.globallyPaused) {
       const confirmed = window.confirm(
         `Turn ON ${MEAL_LABELS[slot.mealSlot]} for ${formatDate(slot.date)} using your saved weekly meal and rice setup?`
       );
@@ -147,9 +155,7 @@ function UpcomingMealRequests({
       return;
     }
     const confirmed = window.confirm(
-      turningOn
-        ? "Resume meals starting from this selected meal? Your saved weekly meal and rice setup will apply again."
-        : "Turn off meals starting from this selected meal? Your future meal requests will remain OFF until you turn them ON again."
+      "Resume meals starting from this selected meal? Your saved weekly meal and rice setup will apply again."
     );
     if (!confirmed) return;
     setSavingKey(getSlotKey(slot));
